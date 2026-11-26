@@ -6,6 +6,7 @@ use warnings;
 use Exporter 'import';
 use JSON::PP ();
 use Encode ();
+use File::Temp ();
 use HTML::Entities ();
 
 our @EXPORT_OK = qw(
@@ -99,9 +100,31 @@ sub _fetch_url {
       $type = $1 if $out =~ s/\Q$CONTENT_TYPE_MARKER\E([^\n]*)\z//;
     }
     die 'empty response' unless $out =~ /\S/;
-    (Encode::decode('UTF-8', $out, Encode::FB_DEFAULT), $type, $cut);
+    if ($out =~ /\A%PDF-/ || $type =~ m{^application/pdf\b}i) {
+      $type = 'application/pdf';
+      $cut ||= length($out) > $MAX_DOWNLOAD_BYTES;
+      ($out, $type, $cut);
+    } else {
+      (Encode::decode('UTF-8', $out, Encode::FB_DEFAULT), $type, $cut);
+    }
   };
   return wantarray ? ($body, $content_type, $truncated) : $body;
+}
+
+# Keep both files private and impose limits before Poppler opens untrusted bytes.
+sub _pdf_text {
+  my ($bytes) = @_;
+  my $input = File::Temp->new;
+  my $output = File::Temp->new;
+  binmode $input;
+  print {$input} $bytes or die "PDF write failed";
+  $input->flush or die "PDF flush failed";
+  system('timeout', '-k', '1', '8', 'prlimit', '--as=268435456', '--core=0',
+    '--fsize=2097152', '--', 'pdftotext', '-q', '-nopgbrk', '-enc', 'UTF-8',
+    $input->filename, $output->filename) == 0 or die "PDF extraction failed";
+  binmode $output;
+  local $/;
+  return Encode::decode('UTF-8', scalar <$output>);
 }
 
 sub _github_pull_text {
@@ -156,9 +179,16 @@ sub summarize_url {
     # GitHub's raw route resolves refs without guessing how many slash-separated
     # components belong to a branch name.
     $fetch_url =~ s{^(https?://github\.com/[^/]+/[^/]+)/blob/}{$1/raw/}i;
+    $fetch_url =~ s{^(https?://codeberg\.org/[^/?\#]+/[^/?\#]+)/src/branch/(?=[^?\#]+\.pdf(?:[?\#]|$))}{$1/raw/branch/}i;
     my ($raw, $content_type, $cut) = _fetch_url($fetch_url);
     return 'URL fetch failed right now.' unless defined $raw;
     $download_truncated = $cut;
+    if (($content_type // '') eq 'application/pdf') {
+      return 'PDF exceeds the download limit; no text was extracted.' if $cut;
+      $raw = eval { _pdf_text($raw) };
+      return 'PDF text extraction failed.' unless defined $raw;
+      return 'PDF has no extractable text; scanned pages may need OCR.' unless $raw =~ /\S/;
+    }
     $text = $raw;
     # Do not run HTML stripping on Markdown, patches or source code. Perl code
     # such as <STDIN> and comparisons must survive intact. A server-declared
