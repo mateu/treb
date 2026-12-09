@@ -155,4 +155,105 @@ is(
   'does not strip a nick that merely starts with the bot name',
 );
 
+# #118: characters whose UTF-8 bytes were read as Latin-1 are repaired before a
+# reply is sent. Written with escapes so this file's encoding doesn't matter.
+binmode(Test::More->builder->$_, ':encoding(UTF-8)') for qw(output failure_output todo_output);
+
+{
+  package RepairTestBot;
+  our @ISA = ('TestBot');
+  sub info { push @{ $_[0]{info} }, $_[1]; return 1 }
+}
+
+my $repaired = sub { clean_ai_output(self => RepairTestBot->new, text => $_[0]) };
+# 09:13 MT on 2026-12-09: Burt's cucumber emoji, U+1F952, as its four bytes.
+my $cucumber = "\x{F0}\x{9F}\x{A5}\x{92}";
+
+subtest '118/AC-1: garbled characters come back whole' => sub {
+  is($repaired->("It exists because $cucumber Cucumber already looked like a pickle"),
+    "IRC:It exists because \x{1F952} Cucumber already looked like a pickle", 'the 09:13 cucumber');
+  is($repaired->("a \x{E2}\x{80}\x{94} b"), "IRC:a \x{2014} b", 'em dash');
+  is($repaired->("it\x{E2}\x{80}\x{99}s"), "IRC:it\x{2019}s", 'right quote');
+  is($repaired->("caf\x{C3}\x{A9}"), "IRC:caf\x{E9}", 'accented letter');
+  is($repaired->("\x{E4}\x{B8}\x{AD} means middle"), "IRC:\x{4E2D} means middle", 'a CJK character with no C1 control in it');
+  is($repaired->("caf\x{E9}$cucumber"), "IRC:caf\x{E9}\x{1F952}", 'an emoji written straight after a real accented letter');
+};
+
+subtest '118/AC-2: each sequence is repaired on its own' => sub {
+  is($repaired->("real \x{1F600} \x{2014} and caf\x{C3}\x{A9}"), "IRC:real \x{1F600} \x{2014} and caf\x{E9}",
+    'a real emoji and a real dash do not block the repair');
+  is($repaired->("\x{CE}\x{BB} $cucumber"), "IRC:\x{3BB} \x{1F952}", 'a two-character Greek letter is repaired in a garbled reply');
+};
+
+subtest '118/AC-3: clean text and invalid sequences are left alone' => sub {
+  for my $clean ("\x{AB}CAF\x{C9}\x{BB} na\x{EF}ve", "\x{BB}Spa\x{DF}\x{AB}", "CAF\x{C9}\x{A0}\x{BB}", "x\x{85}y", "a \x{E2}\x{20AC}\x{201D} b") {
+    my $bot = RepairTestBot->new;
+    my $label = join ' ', map { sprintf 'U+%04X', ord } grep { ord > 127 } split //, $clean;
+    is(clean_ai_output(self => $bot, text => $clean), "IRC:$clean", "unchanged: $label");
+    is_deeply($bot->{info} || [], [], "nothing logged: $label");
+  }
+  my $invalid = "\x{ED}\x{A0}\x{80} \x{E0}\x{80}\x{80} \x{F4}\x{90}\x{80}\x{80}";
+  is($repaired->("$invalid $cucumber"), "IRC:$invalid \x{1F952}", 'surrogate, overlong and above-U+10FFFF sequences stay as they are');
+};
+
+subtest '118/AC-4: text garbled twice' => sub {
+  is($repaired->("caf\x{C3}\x{83}\x{C2}\x{A9}"), "IRC:caf\x{E9}", 'both layers are undone');
+};
+
+{
+  package RealNormalizerBot;
+  our @ISA = ('RepairTestBot');
+}
+# The bot's real delegates, so _clean_text_for_irc is the production one
+# (the installer skips only methods a package defines itself).
+require Bot::Runtime::MethodDelegates;
+Bot::Runtime::MethodDelegates::install_shared_delegates('RealNormalizerBot');
+
+subtest '118/AC-1: through the real normalizer' => sub {
+  my $real = sub { clean_ai_output(self => RealNormalizerBot->new, text => $_[0]) };
+  is($real->("It exists because $cucumber Cucumber"), "It exists because \x{1F952} Cucumber", 'the emoji survives normalization');
+  is($real->("a \x{E2}\x{80}\x{94} b"), 'a - b', 'a repaired em dash is folded to ASCII ...');
+  is($real->("a \x{2014} b"), 'a - b', '... exactly like a real one');
+  is($real->("it\x{E2}\x{80}\x{99}s"), "it's", 'a repaired right quote is folded like a real one');
+};
+
+# Model replies arrive decoded (UTF-8-flagged), where \s also matches U+0085
+# and U+00A0; a plain literal of the same characters would hide the trimming.
+my $decoded = sub { my $s = shift; utf8::upgrade($s); return $s };
+
+subtest '118/AC-11: a sequence ending in a space-like character at the end of a reply' => sub {
+  is($repaired->($decoded->("voil\x{C3}\x{A0}")), "IRC:voil\x{E0}", 'U+00A0 ends a garbled a-grave');
+  is($repaired->($decoded->("phew \x{F0}\x{9F}\x{98}\x{85}")), "IRC:phew \x{1F605}", 'U+0085 ends a garbled emoji');
+  is($repaired->("\x{1F6A1} or \x{F0}\x{9F}\x{9A}\x{A0}"), "IRC:\x{1F6A1} or \x{1F6A0}", 'after a real emoji');
+};
+
+subtest '118/AC-12: repairs that HTML entities hid are logged in the same line' => sub {
+  my $bot = RealNormalizerBot->new;
+  is(clean_ai_output(self => $bot, text => 'It exists because &#240;&#159;&#165;&#146; Cucumber'),
+    "It exists because \x{1F952} Cucumber", 'repaired after entity decoding');
+  is_deeply($bot->{info}, ['Cleanup[repair_mojibake] repaired 1 sequence (UTF-8 read as Latin-1): U+00F0 U+009F U+00A5 U+0092 -> U+1F952 | tools this turn: none'],
+    'and logged');
+  my $both = RealNormalizerBot->new;
+  is(clean_ai_output(self => $both, text => "caf\x{C3}\x{A9} or caf&#195;&#169;"), "caf\x{E9} or caf\x{E9}", 'raw and entity-hidden garbling together');
+  is(scalar @{ $both->{info} }, 1, 'one line for the reply');
+  like($both->{info}[0], qr/\brepaired 2 sequences\b/, 'counting both repairs');
+  my $mixed = RealNormalizerBot->new;
+  is(clean_ai_output(self => $mixed, text => "$cucumber &#206;&#187;"), "\x{1F952} \x{3BB}",
+    'a two-character letter that entities hid, next to a raw garbled emoji');
+  like($mixed->{info}[0] // '', qr/\brepaired 2 sequences\b/, 'both logged');
+  is(clean_ai_output(self => RealNormalizerBot->new, text => $decoded->("voil&#195;\x{A0}")), "voil\x{E0}",
+    'a lead that an entity hid, ending in a raw U+00A0 at the end of the reply');
+};
+
+subtest '118/AC-9: a no-output line with a garbled ellipsis is still stripped' => sub {
+  # The marker patterns match the ellipsis as it arrives garbled, so the repair
+  # runs after them, as main did: the answer after the marker survives.
+  is($repaired->($decoded->("no output\x{E2}\x{80}\x{A6}\nHere is the answer.")), 'IRC:Here is the answer.', 'answer kept');
+};
+
+subtest '118/AC-5: clean_text_for_irc repairs too' => sub {
+  is(Bot::OutputCleanup::clean_text_for_irc("It exists because $cucumber Cucumber"), "It exists because \x{1F952} Cucumber",
+    'CPAN text gets the same repair');
+};
+
 done_testing;

@@ -9,6 +9,7 @@ use Encode ();
 
 our @EXPORT_OK = qw(
   repair_mojibake_text
+  mojibake_repair_message
   clean_text_for_irc
   normalize_silence_intent_text
   is_silence_intent_output
@@ -18,24 +19,88 @@ our @EXPORT_OK = qw(
   cleanup_empty_message
 );
 
-sub repair_mojibake_text {
-  my ($text) = @_;
-  return $text unless defined $text && length $text;
-  return $text unless $text =~ /(?:â.|Â.|â€”|â€“|â€¦|Ã.|\x{fffd})/;
+# A character whose UTF-8 bytes were read as Latin-1 turns into a run of
+# characters in U+0080-U+00FF: a lead (U+00C2-U+00F4) and one to three
+# continuation characters (U+0080-U+00BF). Written with escapes only, so the
+# file's encoding can't change what the pattern matches.
+my $GARBLED_SEQUENCE = qr/[\x{C2}-\x{DF}][\x{80}-\x{BF}]|[\x{E0}-\x{EF}][\x{80}-\x{BF}]{2}|[\x{F0}-\x{F4}][\x{80}-\x{BF}]{3}/;
 
-  my $fixed = eval {
-    my $bytes = Encode::encode('latin1', $text, Encode::FB_CROAK);
-    Encode::decode('UTF-8', $bytes, Encode::FB_CROAK);
-  };
-  return defined $fixed ? $fixed : $text;
+# Text garbled twice needs a second pass; a third is a safety margin.
+my $MAX_REPAIR_PASSES = 3;
+
+# Repairs each garbled sequence on its own, but only in text that shows a sure
+# sign of garbling (_looks_garbled), so clean text is never touched. With an
+# array reference as the second argument, each repair is pushed onto it as
+# [garbled, repaired], and text whose collector already holds a repair counts
+# as garbled: a reply repaired once stays garbled when HTML entities reveal more.
+sub repair_mojibake_text {
+  my ($text, $repairs) = @_;
+  return $text unless defined $text && length $text;
+  my $known_garbled = $repairs && @{$repairs} ? 1 : 0;
+  for (1 .. $MAX_REPAIR_PASSES) {
+    last unless $known_garbled || _looks_garbled($text);
+    my $changed = 0;
+    $text =~ s{($GARBLED_SEQUENCE)}{
+      my $sequence = $1;
+      my $char = _decode_sequence($sequence);
+      if (defined $char) {
+        push @{$repairs}, [ $sequence, $char ] if $repairs;
+        $changed++;
+      }
+      defined $char ? $char : $sequence;
+    }ge;
+    last unless $changed;
+  }
+  return $text;
 }
 
-sub clean_text_for_irc {
+# The character a garbled sequence stands for, or undef unless its bytes are
+# strictly valid UTF-8 (no overlongs, surrogates or values above U+10FFFF).
+sub _decode_sequence {
+  my ($sequence) = @_;
+  my $bytes = Encode::encode('latin1', $sequence);
+  return eval { Encode::decode('UTF-8', $bytes, Encode::FB_CROAK) };
+}
+
+# Sure signs of garbling: a C1 control character, which never belongs in a
+# chat line, or a valid sequence that is three or four characters long or
+# starts with U+00C2 or U+00C3. Clean text with a legitimate pair such as
+# U+00DF U+00AB shows none of them.
+sub _looks_garbled {
   my ($text) = @_;
+  return 1 if $text =~ /[\x{80}-\x{9F}]/;
+  while ($text =~ /($GARBLED_SEQUENCE)/g) {
+    my $sequence = $1;
+    next unless length($sequence) >= 3 || $sequence =~ /\A[\x{C2}\x{C3}]/;
+    return 1 if defined _decode_sequence($sequence);
+  }
+  return 0;
+}
+
+# The log line for the repairs one reply needed, naming the tools called in
+# that turn. Code points only, never the garbled characters themselves.
+sub mojibake_repair_message {
+  my ($label, $repairs, $tools) = @_;
+  return undef unless $repairs && @{$repairs};
+  my $shown_max = 8;
+  my @shown = @{$repairs} > $shown_max ? @{$repairs}[0 .. $shown_max - 1] : @{$repairs};
+  my $code_points = sub { join ' ', map { sprintf 'U+%04X', ord } split //, $_[0] };
+  my $list = join ', ', map { $code_points->($_->[0]) . ' -> ' . $code_points->($_->[1]) } @shown;
+  $list .= ' (+' . (@{$repairs} - @shown) . ' more)' if @{$repairs} > @shown;
+  my %seen;
+  my @names = grep { defined && !$seen{$_}++ } @{ $tools || [] };
+  return sprintf 'Cleanup[%s] repaired %d sequence%s (UTF-8 read as Latin-1): %s | tools this turn: %s',
+    $label, scalar @{$repairs}, (@{$repairs} == 1 ? '' : 's'), $list, (@names ? join(', ', @names) : 'none');
+}
+
+# An optional array reference collects any mojibake repairs, as for
+# repair_mojibake_text, so a caller can log repairs that entity decoding exposed.
+sub clean_text_for_irc {
+  my ($text, $repairs) = @_;
   return '' unless defined $text;
 
   $text = HTML::Entities::decode_entities($text);
-  $text = repair_mojibake_text($text);
+  $text = repair_mojibake_text($text, $repairs);
 
   $text =~ s/\r//g;
   $text =~ s/\x{00A0}/ /g;

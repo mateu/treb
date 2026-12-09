@@ -392,7 +392,7 @@ use Bot::Runtime::RaidFlow qw(do_raid);
         { nick => 'mateu', channel => '#ai', msg => 'treb_bot: Find some theaters in Marseille.', source_kind => 'conversation', warm_human => 1 },
       ],
     },
-    replies => ['', 'mateu: I found Théâtre du Gymnase, Théâtre Toursky, and Théâtre de l\'Odéon in Marseille.'],
+    replies => ['', "mateu: I found Th\x{E9}\x{E2}tre du Gymnase, Th\x{E9}\x{E2}tre Toursky, and Th\x{E9}\x{E2}tre de l'Od\x{E9}on in Marseille."],
   );
 
   do_raid(
@@ -405,7 +405,7 @@ use Bot::Runtime::RaidFlow qw(do_raid);
 
   is(
     $bot->{sent}[0]{msg},
-    'mateu: I found Théâtre du Gymnase, Théâtre Toursky, and Théâtre de l\'Odéon in Marseille.',
+    "mateu: I found Th\x{E9}\x{E2}tre du Gymnase, Th\x{E9}\x{E2}tre Toursky, and Th\x{E9}\x{E2}tre de l'Od\x{E9}on in Marseille.",
     'warm-human empty reply retries and sends substantive output',
   );
   like(
@@ -767,5 +767,62 @@ for my $ending (qw(error silent empty deadline report)) {
   like($bot->{memory}{rows}[0]{response},qr/\[verified: tests: no runs recorded/,'stored history includes authoritative status');
   unlike($bot->{memory}{rows}[0]{response},qr/^Tests passed\.$/,'bare prose is never stored without status');
 }
+
+# #118: a reply that needs a mojibake repair is sent repaired and logged once,
+# naming only the tools called in its own turn.
+subtest '118/AC-6, AC-7: repair log names this turn\'s tools' => sub {
+  my $pending = sub { { input => 'prompt', channel => '#ai',
+    messages => [{ nick => 'mateu', channel => '#ai', msg => 'what is it?', source_kind => 'conversation' }] } };
+  my $garbled = "It exists because \x{F0}\x{9F}\x{A5}\x{92} Cucumber";
+  my $bot;
+  $bot = Local::RaidFlowBot->new(
+    pending => $pending->(),
+    replies => [
+      # Two tools, one of them twice, as the wrapped MCP tools record them.
+      sub { push @{ $bot->{_turn_tool_names} }, qw(unicode_lookup search_web unicode_lookup); $garbled },
+      $garbled,
+      'All clean here.',
+    ],
+  );
+  $bot->{_turn_tool_names} = ['stale_tool'];    # a call between turns
+  my $repair_lines = sub { [ grep { /^Cleanup\[repair_mojibake\]/ } @{ $bot->{info} } ] };
+
+  do_raid(self => $bot);
+  is($bot->{sent}[-1]{msg}, "It exists because \x{1F952} Cucumber", 'the garbled emoji is repaired before sending');
+  is_deeply($repair_lines->(), [
+    'Cleanup[repair_mojibake] repaired 1 sequence (UTF-8 read as Latin-1): U+00F0 U+009F U+00A5 U+0092 -> U+1F952'
+      . ' | tools this turn: unicode_lookup, search_web',
+  ], 'one line naming the sequence and only this turn\'s tools');
+  unlike(join('', @{ $repair_lines->() }), qr/[\x{80}-\x{9F}]/, 'the log line holds no C1 control');
+
+  $bot->{info} = [];
+  $bot->_pending_raid($pending->());
+  do_raid(self => $bot);
+  like($repair_lines->()->[0] // '', qr/\| tools this turn: none\z/, 'a later turn without tool calls names none');
+
+  $bot->{info} = [];
+  $bot->_pending_raid($pending->());
+  do_raid(self => $bot);
+  is($bot->{sent}[-1]{msg}, 'All clean here.', 'a clean reply goes out as it was');
+  is_deeply($repair_lines->(), [], 'and logs no repair');
+};
+
+subtest '118/AC-13: a retry after a rate limit keeps the earlier attempt\'s tools' => sub {
+  my $bot;
+  $bot = Local::RaidFlowBot->new(
+    pending => { input => 'prompt', channel => '#ai',
+      messages => [{ nick => 'mateu', channel => '#ai', msg => 'what is it?', source_kind => 'conversation' }] },
+    replies => [
+      sub { push @{ $bot->{_turn_tool_names} }, 'search_web'; die "429 rate limit\n" },
+      "It exists because \x{F0}\x{9F}\x{A5}\x{92} Cucumber",
+    ],
+  );
+  do_raid(self => $bot);
+  ok($bot->_pending_raid, 'the rate-limited turn is still pending');
+  do_raid(self => $bot);    # what the scheduled _retry_raid does
+  my @lines = grep { /^Cleanup\[repair_mojibake\]/ } @{ $bot->{info} };
+  is(scalar @lines, 1, 'one repair line');
+  like($lines[0] // '', qr/\| tools this turn: search_web\z/, 'naming the tool the first attempt called');
+};
 
 done_testing;

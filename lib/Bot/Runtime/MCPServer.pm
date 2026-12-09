@@ -471,7 +471,13 @@ sub build_mcp_server {
 
   my $server = MCP::Server->new(name => $server_name, version => '1.0');
   for my $spec (@{_tool_specs(self => $self)}, @{Bot::Runtime::Reminders::tool_specs($self)}, @{Bot::Runtime::ConversationMemory::conversation_tool_specs($self)}, @{Bot::Runtime::Workbench::tool_specs($self)}) {
-    $server->tool(%{$spec});
+    my %tool = %{$spec};
+    my ($name, $code) = @tool{qw(name code)};
+    # Each call is recorded so a reply's repair log can name its turn's tools
+    # (do_raid starts a fresh list for every turn).
+    $tool{code} = sub { push @{ $self->{_turn_tool_names} }, $name; return $code->(@_) }
+      if ref $code eq 'CODE';
+    $server->tool(%tool);
   }
 
   return $server;

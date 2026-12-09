@@ -4,7 +4,7 @@ use strict;
 use warnings;
 
 use Exporter 'import';
-use Bot::OutputCleanup qw(normalize_silence_intent_text is_silence_intent_output);
+use Bot::OutputCleanup qw(normalize_silence_intent_text is_silence_intent_output repair_mojibake_text mojibake_repair_message);
 
 our @EXPORT_OK = qw(clean_ai_output);
 
@@ -57,7 +57,10 @@ sub clean_ai_output {
   $text =~ s/^\s*\*system\*\s*[^\n]*staying silent[^\n]*\n?//img;
   $text =~ s/^\s*\*system\*\s*[^\n]*still just observing[^\n]*\n?//img;
   $text =~ s/^\s+//;
-  $text =~ s/\s+$//;
+  # Trailing ASCII whitespace only (/a): a garbled character can end in U+00A0
+  # or U+0085, which \s also matches in decoded text, and the repair below must
+  # see it whole (none can start with one). The normalize step trims the rest.
+  $text =~ s/\s+$//a;
   # Models sometimes address themselves ("burt_bot: mateu: hi"); drop a leading own-nick prefix.
   my $own_nick = $self->can('get_nickname') ? ($self->get_nickname // '') : '';
   if (length $own_nick) {
@@ -67,9 +70,17 @@ sub clean_ai_output {
   }
   $self->_log_cleanup_change($prefix . 'strip_markup', $before_markup, $text);
 
+  # Every model reply passes here, after the markers above were stripped (some
+  # of their patterns match garbled punctuation as it arrives). The normalize
+  # step repairs again after decoding HTML entities, into the same collector,
+  # and one log line names all repairs with the turn's tools.
+  my @repairs;
+  $text = repair_mojibake_text($text, \@repairs);
+
   my $before_normalize = $text;
-  $text = $self->_clean_text_for_irc($text) if defined $text;
+  $text = $self->_clean_text_for_irc($text, \@repairs) if defined $text;
   $self->_log_cleanup_change($prefix . 'normalize_text', $before_normalize, $text);
+  $self->info(mojibake_repair_message($prefix . 'repair_mojibake', \@repairs, $self->{_turn_tool_names})) if @repairs;
 
   return $text;
 }
