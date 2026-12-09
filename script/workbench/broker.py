@@ -992,10 +992,23 @@ class Broker:
     @staticmethod
     def github_writers():
         # Same folding as the runtime's rfc1459 irc_fold, so configured nicks
-        # compare equal to broker-bound requester identities.
+        # compare equal to broker-bound requester identities. An entry may be
+        # `nick!user@host`: the runtime, which sees the IRC prefix, checks the
+        # mask; the broker keeps the nick. A malformed entry names nobody.
         fold = str.maketrans('[]\\^', '{}|~')
-        return {item.strip().lower().translate(fold)
-                for item in os.environ.get('BURT_GITHUB_WRITERS', '').split(',') if item.strip()}
+        writers = set()
+        for item in os.environ.get('BURT_GITHUB_WRITERS', '').split(','):
+            nick, bang, mask = item.strip().partition('!')
+            if (re.fullmatch(r'[A-Za-z0-9\[\]\\`_^{|}-]{1,64}', nick)
+                    and (not bang or re.fullmatch(r'[^!@\s,]+@[^!@\s,]+', mask))):
+                writers.add(nick.lower().translate(fold))
+        return writers
+
+    def write_authority(self, req):
+        """A write needs both: the runtime vouches that every speaker in the
+        turn is an allowlisted writer, and the requester's nick is on the
+        broker's own copy of the list."""
+        return req.get('write_authority') is True and req['requester'] in self.github_writers()
 
     @staticmethod
     def github_write_cap():
@@ -1074,7 +1087,7 @@ class Broker:
         used = self.db.execute('SELECT writes FROM github_write_budgets WHERE task_id=?', (task_id,)).fetchone()
         used = used['writes'] if used else 0
         if write:
-            if requester not in self.github_writers():
+            if not self.write_authority(req):
                 raise GitHubError('GitHub writes require an allowlisted trusted requester')
             if used >= cap:
                 raise BrokerRejection('limit: GitHub write cap reached for this task')
@@ -1091,7 +1104,7 @@ class Broker:
         try:
             if action == 'github_whoami':
                 result = self.github.whoami(audit=audit) | {
-                    'requester': requester, 'requester_can_write': requester in self.github_writers(),
+                    'requester': requester, 'requester_can_write': self.write_authority(req),
                     'write_cap': cap, 'writes_used': used}
             elif action == 'github_api':
                 result = self.github.api(req['method'], req['path'], req.get('query'), req.get('body'), audit=audit)
@@ -1142,7 +1155,8 @@ class Broker:
         if not isinstance(req, dict):
             raise BrokerRejection('object required')
         action = req.get('action')
-        allowed = {'action', 'scope', 'requester', 'channel', 'network'}
+        # write_authority is the runtime's statement about the turn, never a tool argument.
+        allowed = {'action', 'scope', 'requester', 'channel', 'network', 'write_authority'}
         fields = {'run': {'files','argv','title'}, 'publish': {'id'},
                   'repo_read': set(),
                   'repo_run': {'snapshot_id','changes','delete','argv','title'},
@@ -1165,7 +1179,8 @@ class Broker:
         optional_fields['github_commit_files'] = {'base_ref','create_branch','files','from_job'}
         allowed |= fields.get(action, set()) | optional_fields.get(action, set())
         if (action not in fields or not {'action', 'scope', 'requester', 'channel', 'network'} <= set(req)
-              or not fields[action] <= set(req) or set(req) - allowed):
+              or not fields[action] <= set(req) or set(req) - allowed
+              or not isinstance(req.get('write_authority', False), bool)):
             raise BrokerRejection('invalid action or fields')
         if req['channel'] not in ('#ai', '#mateu-test') or req['network'] != 'irc.perl.org':
             raise BrokerRejection('workbench is restricted to irc.perl.org #ai or #mateu-test')

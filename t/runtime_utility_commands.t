@@ -123,7 +123,9 @@ for my $case (
   is_deeply($bot->{sent}, [], "$style: '$msg' sends nothing to the channel");
 }
 
+# Changing persona settings needs an operator; t/persona_operator.t covers who that is.
 {
+  local $ENV{BOT_OPERATORS} = 'alice';
   my $bot = Local::UtilityBot->new(nickname => 'Treb', allow_bare => 0);
   ok(
     handle_public_utility_command(
@@ -132,6 +134,7 @@ for my $case (
       msg        => 'treb: persona set bot_reply_pct 42',
       style      => 'strict',
       notes_mode => 'direct_only',
+      nick       => 'alice',
     ),
     'persona set command is handled'
   );
@@ -139,6 +142,7 @@ for my $case (
 }
 
 {
+  local $ENV{BOT_OPERATORS} = 'alice';
   my $bot = Local::UtilityBot->new(nickname => 'Treb', allow_bare => 0);
   ok(
     handle_public_utility_command(
@@ -147,6 +151,7 @@ for my $case (
       msg        => 'treb: persona 3',
       style      => 'strict',
       notes_mode => 'direct_only',
+      nick       => 'alice',
     ),
     'persona numeric shorthand maps to preset command'
   );

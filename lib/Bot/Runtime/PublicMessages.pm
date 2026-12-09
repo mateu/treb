@@ -62,7 +62,9 @@ sub handle_standard_irc_public_event {
     $warm_window = 300;
   }
 
-  my ($nick) = split /!/, $nickstr;
+  # The server vouches for the user@host after the `!`, not for the nick. It
+  # travels with the message so privileged actions can check who really spoke.
+  my ($nick, $userhost) = split /!/, $nickstr, 2;
   return 0 if defined($nick) && $nick eq $self->get_nickname;
 
   my $channel = ref $channels ? $channels->[0] : $channels;
@@ -82,6 +84,8 @@ sub handle_standard_irc_public_event {
     msg        => $msg,
     style      => $utility_style,
     notes_mode => $utility_notes_mode,
+    nick       => $nick,
+    userhost   => $userhost,
   )) {
     return 1;
   }
@@ -136,6 +140,7 @@ sub handle_standard_irc_public_event {
   $self->_buffer_message($channel, $nick, $msg, {
     source_kind => 'conversation',
     warm_human  => $warm_human,
+    userhost    => $userhost,
   });
   return 1;
 }
@@ -153,7 +158,7 @@ sub handle_ambient_irc_public_event {
   my $utility_style = $args{utility_style} // 'relaxed';
   my $utility_notes_mode = $args{utility_notes_mode} // 'direct_only';
 
-  my ($nick) = split /!/, $nickstr;
+  my ($nick, $userhost) = split /!/, $nickstr, 2;
   return 0 if defined($nick) && $nick eq $self->get_nickname;
   my $channel = ref $channels ? $channels->[0] : $channels;
   $self->info("$channel <$nick> $msg");
@@ -172,6 +177,8 @@ sub handle_ambient_irc_public_event {
     msg        => $msg,
     style      => $utility_style,
     notes_mode => $utility_notes_mode,
+    nick       => $nick,
+    userhost   => $userhost,
   )) {
     return 1;
   }
@@ -220,6 +227,7 @@ sub handle_ambient_irc_public_event {
     $self->_buffer_message($channel, $nick, $msg, {
       source_kind => 'conversation',
       warm_human  => 1,
+      userhost    => $userhost,
     });
     return 1;
   }
@@ -231,7 +239,7 @@ sub handle_ambient_irc_public_event {
 
   if ($thread_open) {
     $self->info('Allowing public conversational message due to open thread window');
-    $self->_buffer_message($channel, $nick, $msg, { source_kind => 'conversation' });
+    $self->_buffer_message($channel, $nick, $msg, { source_kind => 'conversation', userhost => $userhost });
     return 1;
   }
 
@@ -242,7 +250,7 @@ sub handle_ambient_irc_public_event {
   }
 
   $self->info('Allowing public conversational message via ambient probability gate');
-  $self->_buffer_message($channel, $nick, $msg, { source_kind => 'conversation' });
+  $self->_buffer_message($channel, $nick, $msg, { source_kind => 'conversation', userhost => $userhost });
   return 1;
 }
 

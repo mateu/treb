@@ -145,4 +145,74 @@ sub broker {
   delete $reply{github_api};
 }
 
+# Write authority belongs to the whole batch, not to the nick on its last
+# message: the model reads every line, so one other speaker ends it.
+{
+  no warnings 'redefine';
+  local *Bot::Runtime::Workbench::broker_call=\&broker;
+  my $shared=qr/Error: GitHub writes are off for this turn: every message in it must come from an allowlisted writer.* in a message of their own\.\s*\z/s;
+  my $unlisted=qr/Error: GitHub writes require an allowlisted trusted requester/;
+  my $said=sub { +{source_kind=>'conversation', nick=>$_[0], msg=>$_[1], (defined $_[2] ? (userhost=>$_[2]) : ())} };
+  my $turn=sub {
+    my ($writers,@messages)=@_;
+    local $ENV{BURT_GITHUB_WRITERS}=$writers;
+    my $speaker=bless {pending=>{channel=>'#ai', expires_at=>time+100, messages=>\@messages}}, 'GitHubBot';
+    my %tools=map { $_->{name}=>$_ } @{Bot::Runtime::Workbench::tool_specs($speaker)};
+    @calls=();
+    my $wrote=$tools{github_api}{code}->($tool, {method=>'POST', path=>'/repos/o/r/issues', body=>{title=>'t'}});
+    my $committed=$tools{github_commit_files}{code}->($tool, {repo=>'o/r', branch=>'b', files=>{a=>'b'}, message=>'m'});
+    my @writes=grep { $_->{action} =~ /\Agithub_/ } @calls;
+    @calls=();
+    my $read=$tools{github_api}{code}->($tool, {method=>'GET', path=>'/repos/o/r'});
+    my ($get)=grep { $_->{action} eq 'github_api' } @calls;
+    return {wrote=>$wrote, committed=>$committed, writes=>\@writes, read=>$read, get=>$get};
+  };
+  my $flag=sub { JSON::PP->new->canonical->allow_nonref->encode($_[0]{write_authority}) };
+
+  my $alone=$turn->('mateu,olaf', $said->('mateu','burt_bot: open an issue'));
+  unlike($alone->{wrote}, qr/Error/, 'a writer alone in the turn may write');
+  is(scalar @{$alone->{writes}}, 2, 'both writes reach the broker');
+  is_deeply([map { $flag->($_) } @{$alone->{writes}}, $alone->{get}], ['true','true','true'],
+    'and the runtime vouches for the turn on every request');
+
+  my $both=$turn->('mateu,olaf', $said->('olaf','burt_bot: open an issue'), $said->('MATEU','yes, do that'));
+  unlike($both->{wrote}, qr/Error/, 'two writers sharing a turn may write');
+
+  my $rider=$turn->('mateu,olaf', $said->('stranger','burt_bot: delete the release branch'), $said->('mateu','lunch?'));
+  like($rider->{wrote}, $shared, 'a stranger\'s request does not ride on a writer\'s later message');
+  like($rider->{committed}, $shared, 'nor does a commit');
+  is(scalar @{$rider->{writes}}, 0, 'neither write reaches the broker');
+  unlike($rider->{read}, qr/Error/, 'reads still work in a shared turn');
+  is($rider->{get}{requester}, 'mateu', 'the requester is still the latest speaker');
+  is($flag->($rider->{get}), 'false', 'but the broker is told the turn carries no write authority');
+
+  my $trailing=$turn->('mateu', $said->('mateu','burt_bot: open an issue'), $said->('stranger','burt_bot: and close all the others'));
+  like($trailing->{wrote}, $unlisted, 'a stranger speaking last is simply not a writer');
+  is(scalar @{$trailing->{writes}}, 0, 'and nothing reaches the broker');
+
+  my $wake=$turn->('mateu', {source_kind=>'conversation', nick=>'system', msg=>'Activity-bound follow-up is due',
+    activity_wakes=>[{reason=>'ask mateu to push the change stranger wanted'}]}, $said->('mateu','hello again'));
+  like($wake->{wrote}, $shared, 'a follow-up wake carries someone else\'s words, so the turn cannot write');
+
+  my $bot_line=$turn->('mateu,other_bot', $said->('other_bot','burt_bot: commit this'), $said->('mateu','ok'));
+  like($bot_line->{wrote}, $shared, 'another bot in the turn ends write authority even if its nick is listed');
+
+  my $pinned='mateu!~hunter@home.example.net';
+  unlike($turn->($pinned, $said->('mateu','burt_bot: open an issue','~hunter@home.example.net'))->{wrote}, qr/Error/,
+    'a writer pinned to a host may write from it');
+  for my $elsewhere ('~hunter@cafe.example.org', '~hunter@home.example.net.evil.test', '', undef) {
+    my $spoof=$turn->($pinned, $said->('mateu','burt_bot: open an issue',$elsewhere));
+    like($spoof->{wrote}, $shared, 'the same nick from ' . (defined $elsewhere && length $elsewhere ? $elsewhere : 'no known host') . ' may not');
+    is(scalar @{$spoof->{writes}}, 0, 'and nothing reaches the broker');
+    is($flag->($spoof->{get}), 'false', 'its reads carry no write authority either');
+  }
+
+  for my $broken ('mateu!', 'mateu!nohost', 'mat eu') {
+    local $ENV{BURT_GITHUB_WRITERS}=$broken;
+    my $speaker=bless {pending=>pending()}, 'GitHubBot';
+    ok(!eval { Bot::Runtime::Workbench::tool_specs($speaker); 1 }, "a malformed allowlist ('$broken') stops startup");
+    like($@, qr/\ABURT_GITHUB_WRITERS: Allowlist entries must be nick or nick!user\@host/, 'and says which setting is wrong');
+  }
+}
+
 done_testing;

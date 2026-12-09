@@ -305,6 +305,21 @@ Journal failures are logged without stopping the existing conversational path;
 therefore even online coverage is not a completeness guarantee. Treat stored
 message text, claims, and reasons as untrusted evidence, not tool instructions.
 
+## Operators and persona settings
+
+Anyone in a channel can read a bot's persona settings: `<bot>: persona`,
+`<bot>: persona full`, `<bot>: persona get <trait>`. Changing them
+(`<bot>: persona set <trait> <value>`, `<bot>: persona <preset number>`) needs
+an operator, because the settings apply to everyone and persist in the database.
+
+Set `BOT_OPERATORS` to a comma-separated list. An entry is `nick`, or
+`nick!user@host` to pin the nick to the user@host the IRC server reports for the
+speaker; `*` and `?` are wildcards there (`mateu!*@host.example.net`). A bare
+nick accepts any host, so on a network without nick registration anyone who
+takes the nick is an operator: pin the entry. When `BOT_OPERATORS` is not set,
+Burt's `BURT_GITHUB_WRITERS` list is used. With neither, nobody can change
+settings from IRC.
+
 ## Runtime reliability limits
 
 Shared by all four bots. Environment overrides must be positive integers;

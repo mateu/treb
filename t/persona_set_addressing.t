@@ -49,8 +49,9 @@ use Bot::Runtime::UtilityCommands qw(handle_public_utility_command);
   sub _notes_text             { '' }
 }
 
-# addressed persona set is handled and sets trait
+# addressed persona set from an operator is handled and sets trait
 {
+  local $ENV{BOT_OPERATORS} = 'alice';
   my $bot = Local::PersonaSetBot->new(nickname => 'Treb');
   ok(
     handle_public_utility_command(
@@ -59,6 +60,7 @@ use Bot::Runtime::UtilityCommands qw(handle_public_utility_command);
       msg        => 'treb: persona set bot_reply_pct 42',
       style      => 'strict',
       notes_mode => 'direct_only',
+      nick       => 'alice',
     ),
     'addressed persona set is handled',
   );

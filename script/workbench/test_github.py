@@ -327,8 +327,10 @@ class BrokerGitHubTests(unittest.TestCase):
         self.addCleanup(env.stop)
 
     def env(self, action, requester='mateu', scope='e' * 64, **fields):
+        # As the runtime sends it for a turn whose every speaker is an allowlisted
+        # writer; pass write_authority=False for a shared or unverified turn.
         return {'action': action, 'scope': scope, 'requester': requester, 'channel': '#ai',
-                'network': 'irc.perl.org'} | fields
+                'network': 'irc.perl.org', 'write_authority': True} | fields
 
     def api(self, method, path, requester='mateu', scope='e' * 64, **fields):
         return self.b.handle(self.env('github_api', requester, scope, method=method, path=path, **fields))
@@ -363,6 +365,40 @@ class BrokerGitHubTests(unittest.TestCase):
             with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, 'invalid action or fields'):
                 self.api('POST', '/repos/o/r/issues', requester='visitor', **extra)
         self.assertEqual(self.opener.calls, [])
+
+    def test_writes_need_the_runtime_to_vouch_for_the_turn(self):
+        # The nick is allowlisted, but only the runtime sees IRC: it reports a
+        # turn shared with another speaker, or a writer nick on an unverified
+        # host, as carrying no write authority. A missing statement is the same.
+        shared = self.env('github_api', method='POST', path='/repos/o/r/issues', body={'title': 't'},
+                          write_authority=False)
+        silent = {k: v for k, v in shared.items() if k != 'write_authority'}
+        commit = self.env('github_commit_files', repo='o/r', branch='b', files={'a': 'b'}, message='m',
+                          write_authority=False)
+        for request in (shared, silent, commit):
+            with self.subTest(request=request), self.assertRaisesRegex(ValueError, 'allowlisted trusted requester'):
+                self.b.handle(request)
+        self.assertEqual(self.opener.calls, [])
+        self.assertTrue(self.api('GET', '/repos/o/r', write_authority=False)['ok'])
+        whoami = self.b.handle(self.env('github_whoami', write_authority=False))
+        self.assertEqual((whoami['requester'], whoami['requester_can_write']), ('mateu', False))
+        self.assertFalse(self.b.handle({k: v for k, v in self.env('github_whoami').items()
+                                        if k != 'write_authority'})['requester_can_write'])
+        # The runtime's word is not enough for a nick the broker does not list.
+        self.assertFalse(self.b.handle(self.env('github_whoami', 'visitor'))['requester_can_write'])
+        for value in ('true', 'mateu', 1, 0, None, [], {}):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'invalid action or fields'):
+                self.api('GET', '/repos/o/r', write_authority=value)
+
+    def test_writer_entries_may_pin_a_host_and_malformed_ones_name_nobody(self):
+        with patch.dict(os.environ, {'BURT_GITHUB_WRITERS': 'MaTeU!~hunter@Home.Example.NET, Other[x]!uid?1@*.irccloud.com,plain'}):
+            self.assertEqual(Broker.github_writers(), {'mateu', 'other{x}', 'plain'})
+            self.assertTrue(self.api('POST', '/repos/o/r/issues', body={'title': 't'})['ok'])
+            self.assertTrue(self.api('POST', '/repos/o/r/issues', requester='other{x}', body={'title': 't'})['ok'])
+        with patch.dict(os.environ, {'BURT_GITHUB_WRITERS': 'mateu!, mateu!nohost, mateu!a@b@c, mateu!a b@c, !u@h, ma teu'}):
+            self.assertEqual(Broker.github_writers(), set())
+            with self.assertRaisesRegex(ValueError, 'allowlisted trusted requester'):
+                self.api('POST', '/repos/o/r/issues', body={'title': 't'})
 
     def test_whoami_reports_identity_writer_status_and_budget(self):
         result = self.b.handle(self.env('github_whoami', 'visitor'))
