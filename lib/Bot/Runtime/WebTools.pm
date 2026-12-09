@@ -40,9 +40,12 @@ sub format_search_results {
       s/&amp;/&/g;
       s/&lt;/</g;
       s/&gt;/>/g;
-      s/â|â€”|â€“/ - /g;
-      s/â¦|â€¦/.../g;
-      s/Â·|·/ - /g;
+      # Garbled forms (UTF-8 read as Latin-1 or cp1252) of an em dash, en dash,
+      # ellipsis and middle dot, and the middle dot itself; escaped, so they match
+      # the decoded text decode_json returns.
+      s/\x{E2}\x{80}\x{94}|\x{E2}\x{20AC}\x{201D}|\x{E2}\x{20AC}\x{201C}/ - /g;
+      s/\x{E2}\x{80}\x{A6}|\x{E2}\x{20AC}\x{A6}/.../g;
+      s/\x{C2}\x{B7}|\x{B7}/ - /g;
     }
 
     $title =~ s/\s+/ /g; $title =~ s/^\s+|\s+$//g;

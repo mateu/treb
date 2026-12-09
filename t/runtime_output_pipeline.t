@@ -245,10 +245,45 @@ subtest '118/AC-12: repairs that HTML entities hid are logged in the same line' 
     'a lead that an entity hid, ending in a raw U+00A0 at the end of the reply');
 };
 
-subtest '118/AC-9: a no-output line with a garbled ellipsis is still stripped' => sub {
-  # The marker patterns match the ellipsis as it arrives garbled, so the repair
-  # runs after them, as main did: the answer after the marker survives.
-  is($repaired->($decoded->("no output\x{E2}\x{80}\x{A6}\nHere is the answer.")), 'IRC:Here is the answer.', 'answer kept');
+subtest '118/AC-9 (changed by #120): a no-output line with a garbled ellipsis is handled like a clean one' => sub {
+  # The repair runs before the marker patterns (#120 D-4), so a garbled ellipsis
+  # is a real U+2026 by the time they look at it.
+  my $kept = 'Here is the answer, because the cache was cold.';
+  is($repaired->($decoded->("no output\x{E2}\x{80}\x{A6}\n$kept")), "IRC:$kept", 'the line is stripped, the answer kept');
+  is($repaired->($decoded->("no output\x{E2}\x{80}\x{A6}\nHere is the answer.")), $repaired->("no output...\nHere is the answer."),
+    'a short answer gets what the clean ending gets');
+};
+
+# #120: patterns are written with escapes, so they match decoded text.
+subtest '120/AC-1: a no-output line is handled the same whatever it ends with' => sub {
+  # The answers stay clear of the silence check's 200-character cutoff: the
+  # ending's own length counts toward it, as it does for '.' and '...' today.
+  my $long = 'Here is the answer: ' . ('the build is green and the deploy went out on time. ' x 4);
+  for my $answer ('Here is the answer.', 'Here is the answer, because the cache was cold.', $long) {
+    my @outs = map { $repaired->($decoded->("no output$_\n$answer")) } ('', '.', '...', "\x{2026}", "\x{E2}\x{80}\x{A6}");
+    is_deeply([ @outs[1 .. 4] ], [ ($outs[0]) x 4 ], 'same output for every ending: ' . substr($answer, 0, 32));
+  }
+  is($repaired->("no output\x{2026}\nHere is the answer, because the cache was cold."), 'IRC:Here is the answer, because the cache was cold.',
+    'an answer the silence check keeps goes out without the line');
+  is($repaired->("no output\x{2026}\nHere is the answer."), 'IRC:', 'a short answer is dropped, as for the clean endings');
+};
+
+subtest '120/AC-10: discarded reasoning does not mark the answer as garbled' => sub {
+  # A legitimate pair like U+00DF U+00AB would be changed in a reply that counts
+  # as garbled (#118 trade-off); garbling inside <think> mustn't make it count.
+  my $bot = RepairTestBot->new;
+  is(clean_ai_output(self => $bot, text => "<think>caf\x{C3}\x{A9}</think>The word is \x{BB}Fu\x{DF}\x{AB}."),
+    "IRC:The word is \x{BB}Fu\x{DF}\x{AB}.", 'the visible answer is untouched');
+  is_deeply($bot->{info} || [], [], 'and nothing is logged as repaired');
+};
+
+subtest '120/AC-2: a trailing ellipsis counts like three dots' => sub {
+  # "status:" reaches is_silence_intent_output's first line only through
+  # normalize_silence_intent_text; the no-output strip line can't see it.
+  for my $x ('Empty response', 'status: No message') {
+    is($repaired->("$x\x{2026}"), $repaired->("$x..."), "$x: same as with three dots");
+    is($repaired->("$x\x{2026}"), 'IRC:', "$x: treated as silence");
+  }
 };
 
 subtest '118/AC-5: clean_text_for_irc repairs too' => sub {

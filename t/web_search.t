@@ -55,20 +55,43 @@ subtest 'format_search_results respects explicit limit and cap' => sub {
 };
 
 subtest 'format_search_results cleans html entities / mojibake-ish punctuation' => sub {
-    my $data = {
+    binmode(Test::More->builder->$_, ':encoding(UTF-8)') for qw(output failure_output todo_output);
+    # #120: results arrive decoded from JSON, as _search_web gets them. The
+    # cleanup replaces the garbled forms of an em dash, en dash, ellipsis and
+    # middle dot, and the middle dot itself; real dashes and ellipses stay.
+    my $data = JSON::PP::decode_json(encode_json({
         web => {
             results => [
                 {
-                    title => 'Olaf Alders Â· GitHub',
+                    title => "Olaf Alders \x{B7} GitHub",
                     url => 'https://github.com/oalders',
-                    description => 'I&#x27;ve built stuff &amp; shared itâ€¦',
+                    description => "I&#x27;ve built stuff &amp; shared it\x{E2}\x{20AC}\x{A6}",
+                },
+                {
+                    title => "Garbled dot \x{C2}\x{B7} here",
+                    url => 'https://example.test/a',
+                    description => "Latin-1 dash a\x{E2}\x{80}\x{94}b, cp1252 dash c\x{E2}\x{20AC}\x{201D}d,"
+                        . " cp1252 en dash e\x{E2}\x{20AC}\x{201C}f, Latin-1 ellipsis g\x{E2}\x{80}\x{A6}",
+                },
+                {
+                    title => "Real \x{2014} dash",
+                    url => 'https://example.test/b',
+                    description => "en \x{2013} dash and ellipsis\x{2026}",
                 },
             ],
         },
-    };
-    my $out = $bot->_format_search_results('olaf', $data, 1);
+    }));
+    my $out = $bot->_format_search_results('olaf', $data, 3);
     like($out, qr/Olaf Alders\s+-\s+GitHub - https:\/\/github.com\/oalders/, 'title normalized to ASCII-ish separators');
     like($out, qr/I've built stuff & shared it\.\.\./, 'description entities and ellipsis normalized');
+    is($out, join("\n",
+        '1. Olaf Alders - GitHub - https://github.com/oalders',
+        "   I've built stuff & shared it...",
+        '2. Garbled dot - here - https://example.test/a',
+        '   Latin-1 dash a - b, cp1252 dash c - d, cp1252 en dash e - f, Latin-1 ellipsis g...',
+        "3. Real \x{2014} dash - https://example.test/b",
+        "   en \x{2013} dash and ellipsis\x{2026}",
+    ), '120/AC-4: each spelled form replaced, real dashes and ellipses kept');
 };
 
 subtest '_search_web handles missing key and empty query' => sub {

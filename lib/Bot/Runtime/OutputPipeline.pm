@@ -28,6 +28,15 @@ sub clean_ai_output {
   }
   $self->_log_cleanup_change($prefix . 'strip_reasoning', $before_strip, $text);
 
+  # Every model reply passes here. Garbled characters are repaired once the
+  # discarded reasoning is gone (it mustn't mark the answer as garbled) and
+  # before the patterns below, so they see real characters (a garbled ellipsis
+  # becomes U+2026). The normalize step repairs again after decoding HTML
+  # entities, into the same collector, and one log line names all repairs with
+  # the turn's tools.
+  my @repairs;
+  $text = repair_mojibake_text($text, \@repairs);
+
   my $before_markup = $text;
   $text =~ s/^<\s*\@?\s*(\w+)\s*>:?\s*/$1: /mg;
   $text =~ s/<\s*\@?\s*(\w+)\s*>/$1/g;
@@ -45,7 +54,7 @@ sub clean_ai_output {
   $text =~ s/^\s*I stayed silent\b[^\n]*\n?//img;
   $text =~ s/^\s*I am staying silent\b[^\n]*\n?//img;
   $text =~ s/^\s*\((?:No|Empty) response(?: needed)?\s*[-:]\s*(?:staying silent\.?|silent)\)\s*\n?//img;
-  $text =~ s/^\s*\(?\s*no (?:output|message)\s*\)?[.!?… ]*(?:\n|\z)//img;
+  $text =~ s/^\s*\(?\s*no (?:output|message)\s*\)?[.!?\x{2026} ]*(?:\n|\z)//img;
   $text =~ s/^\s*\[No response needed\s*-\s*I chose silence\]\s*\n?//img;
   $text =~ s/^\s*[^\n]*doesn't require a response from me\.[^\n]*\n?//img;
   $text =~ s/^\s*[^\n]*we don't banter unprompted\.[^\n]*\n?//img;
@@ -57,9 +66,10 @@ sub clean_ai_output {
   $text =~ s/^\s*\*system\*\s*[^\n]*staying silent[^\n]*\n?//img;
   $text =~ s/^\s*\*system\*\s*[^\n]*still just observing[^\n]*\n?//img;
   $text =~ s/^\s+//;
-  # Trailing ASCII whitespace only (/a): a garbled character can end in U+00A0
-  # or U+0085, which \s also matches in decoded text, and the repair below must
-  # see it whole (none can start with one). The normalize step trims the rest.
+  # Trailing ASCII whitespace only (/a): a garbled character hidden behind HTML
+  # entities can end in U+00A0 or U+0085, which \s also matches in decoded text,
+  # and the normalize step's repair must see it whole (none can start with one).
+  # The normalize step trims the rest.
   $text =~ s/\s+$//a;
   # Models sometimes address themselves ("burt_bot: mateu: hi"); drop a leading own-nick prefix.
   my $own_nick = $self->can('get_nickname') ? ($self->get_nickname // '') : '';
@@ -69,13 +79,6 @@ sub clean_ai_output {
     $text =~ s/^[ \t]*(?:$nick_re)[ \t]*[:,][ \t]*(?=\S)//img;
   }
   $self->_log_cleanup_change($prefix . 'strip_markup', $before_markup, $text);
-
-  # Every model reply passes here, after the markers above were stripped (some
-  # of their patterns match garbled punctuation as it arrives). The normalize
-  # step repairs again after decoding HTML entities, into the same collector,
-  # and one log line names all repairs with the turn's tools.
-  my @repairs;
-  $text = repair_mojibake_text($text, \@repairs);
 
   my $before_normalize = $text;
   $text = $self->_clean_text_for_irc($text, \@repairs) if defined $text;

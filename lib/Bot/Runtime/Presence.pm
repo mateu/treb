@@ -58,7 +58,7 @@ sub netsplit_report_message {
   my $nicks = $args{nicks} || [];
   my $nick_list = join(', ', @{$nicks});
 
-  return "NETSPLIT detected ($split_reason) — "
+  return "NETSPLIT detected ($split_reason) \x{2014} "
     . scalar(@{$nicks}) . " user(s) lost: $nick_list";
 }
 
@@ -68,7 +68,7 @@ sub private_message_message {
   my $host = $args{host} // '';
   my $msg = $args{msg} // '';
 
-  return "PRIVATE MESSAGE from $nick ($host): $msg — You can reply using send_private_message.";
+  return "PRIVATE MESSAGE from $nick ($host): $msg \x{2014} You can reply using send_private_message.";
 }
 
 sub whois_text {

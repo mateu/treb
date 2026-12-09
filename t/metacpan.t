@@ -73,13 +73,17 @@ subtest 'describe formatter returns DESCRIPTION section text directly' => sub {
 
 subtest 'mojibake cleanup for module output' => sub {
     my $bot = bless {}, 'Bot::HouseBot';
+    # MetaCPAN JSON arrives decoded (#120 D-5). This abstract carries an em dash
+    # garbled by reading its UTF-8 bytes as Latin-1, which clean_text_for_irc
+    # repairs; cp1252-garbled text isn't repaired on this path (#118 D-8).
     my $line = $bot->_format_cpan_module_result('MCP::Server', {
         documentation => 'MCP::Server',
         distribution  => 'MCP',
         author        => 'SRI',
-        abstract      => 'An implementation â€” part of the MCP distribution',
+        abstract      => "An implementation \x{E2}\x{80}\x{94} part of the MCP distribution",
     });
-    unlike($line, qr/implementation\s+â/, 'broken implementation mojibake removed');
+    unlike($line, qr/[\x{80}-\x{9F}\x{E2}]/, 'broken implementation mojibake removed');
+    like($line, qr/An implementation - part of the MCP distribution/, 'the dash comes back as a plain separator');
     like($line, qr/MCP::Server\s+-\s+An implementation/, 'line still shaped as compact module summary');
     done_testing;
 };
