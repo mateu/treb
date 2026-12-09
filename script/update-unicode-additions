@@ -1,0 +1,248 @@
+#!/usr/bin/env perl
+# Regenerates lib/Bot/Runtime/UnicodeLookup/Additions.pm: the characters added
+# to Unicode after the baseline version (the Unicode version of the perls the
+# bots run on), which unicode_lookup falls back to when Perl's own tables don't
+# know a code point or a name.
+#
+#   script/update-unicode-additions --version 18.0.0
+#       downloads that version's files from unicode.org with curl, then generates
+#   script/update-unicode-additions --ucd-dir DIR [--version 18.0.0]
+#       uses files already in DIR, named as in @FILES below
+#
+# Options: --baseline 15.0 (characters whose Age is later than this are stored),
+# --out PATH (default: the module above). The same input files always produce
+# the same output bytes. The bots never run this; it needs network only when
+# downloading.
+use strict;
+use warnings;
+use Digest::SHA ();
+use File::Temp ();
+use FindBin ();
+use Getopt::Long ();
+
+# [path under ucd/, local file name]
+my @FILES = (
+  [ 'ReadMe.txt',                'ReadMe.txt' ],
+  [ 'UnicodeData.txt',           'UnicodeData.txt' ],
+  [ 'extracted/DerivedName.txt', 'DerivedName.txt' ],
+  [ 'DerivedAge.txt',            'DerivedAge.txt' ],
+  [ 'Scripts.txt',               'Scripts.txt' ],
+  [ 'Blocks.txt',                'Blocks.txt' ],
+  [ 'NameAliases.txt',           'NameAliases.txt' ],
+);
+
+my %opt = (
+  baseline => '15.0',
+  out      => "$FindBin::Bin/../lib/Bot/Runtime/UnicodeLookup/Additions.pm",
+);
+Getopt::Long::GetOptions(\%opt, 'version=s', 'ucd-dir=s', 'baseline=s', 'out=s', 'help') or die usage();
+if ($opt{help}) { print usage(); exit 0 }
+die usage() unless defined $opt{version} || defined $opt{'ucd-dir'};
+die "--version must look like 18.0.0\n" if defined $opt{version} && $opt{version} !~ /\A\d+\.\d+\.\d+\z/;
+die "--baseline must look like 15.0\n" unless $opt{baseline} =~ /\A\d+\.\d+\z/;
+
+my $tmp;
+my $dir = $opt{'ucd-dir'};
+unless (defined $dir) {
+  $tmp = File::Temp->newdir('unicode-ucd-XXXXXX', TMPDIR => 1);
+  $dir = "$tmp";
+  for my $f (@FILES) {
+    my $url = "https://www.unicode.org/Public/$opt{version}/ucd/$f->[0]";
+    system('curl', '-fsS', '--max-time', '120', '-o', "$dir/$f->[1]", $url) == 0
+      or die "download failed: $url\n";
+  }
+}
+
+my $version = final_version("$dir/ReadMe.txt");
+die "ReadMe.txt is for $version, not $opt{version}\n" if defined $opt{version} && $version ne $opt{version};
+for my $f (map { $_->[1] } @FILES) {
+  next if $f eq 'ReadMe.txt' || $f eq 'UnicodeData.txt';    # no version line
+  (my $stem = $f) =~ s/\.txt\z//;
+  open my $fh, '<', "$dir/$f" or die "$dir/$f: $!\n";
+  chomp(my $first = <$fh> // '');
+  die "$f is not the $version file (first line: $first)\n" unless $first =~ /\A# \Q$stem\E-\Q$version\E\.txt\s*\z/;
+}
+
+# Characters whose Age is later than the baseline.
+my ($base_major, $base_minor) = split /\./, $opt{baseline};
+my %age;
+for my $range (ranges("$dir/DerivedAge.txt")) {
+  my ($first, $last, $v) = @$range;
+  my ($major, $minor) = $v =~ /\A(\d+)\.(\d+)\z/ or die "DerivedAge.txt: odd age $v\n";
+  next unless $major > $base_major || ($major == $base_major && $minor > $base_minor);
+  $age{$_} = $v for $first .. $last;
+}
+die "no character is newer than Unicode $opt{baseline} in $version\n" unless %age;
+
+# Names. A value ending in * is a pattern: the prefix plus the code point in hex.
+my (%name, %prefix);
+for my $range (ranges("$dir/DerivedName.txt")) {
+  my ($first, $last, $n) = @$range;
+  my $is_prefix = $n =~ s/\*\z//;
+  for my $cp ($first .. $last) {
+    next unless $age{$cp};
+    if ($is_prefix) { $prefix{$cp} = $n }
+    else            { $name{$cp}   = $n }
+  }
+}
+
+my %category;
+{
+  open my $fh, '<', "$dir/UnicodeData.txt" or die "UnicodeData.txt: $!\n";
+  my $range_first;
+  while (my $line = <$fh>) {
+    my ($hex, $n, $cat) = split /;/, $line;
+    my $cp = hex $hex;
+    if ($n =~ /, First>\z/) { $range_first = $cp; next }
+    my $from = $n =~ /, Last>\z/ ? $range_first : $cp;
+    for ($from .. $cp) { $category{$_} = $cat if $age{$_} }
+  }
+}
+
+my %script;
+for my $range (ranges("$dir/Scripts.txt")) {
+  my ($first, $last, $s) = @$range;
+  for ($first .. $last) { $script{$_} = perl_script_name($s) if $age{$_} }
+}
+
+my @blocks = ranges("$dir/Blocks.txt");
+
+{
+  open my $fh, '<', "$dir/NameAliases.txt" or die "NameAliases.txt: $!\n";
+  while (my $line = <$fh>) {
+    next if $line =~ /\A\s*(?:#|\z)/;
+    my ($hex) = split /;/, $line;
+    die sprintf("NameAliases.txt gives an alias for U+%04X, which the table would store; add alias support first\n", hex $hex)
+      if $age{ hex $hex };
+  }
+}
+
+my (@chars, @runs);
+for my $cp (sort { $a <=> $b } keys %age) {
+  my $id = sprintf 'U+%04X', $cp;
+  die "$id has no general category\n" unless defined $category{$cp};
+  die "$id has category $category{$cp}\n" if $category{$cp} =~ /\AC[nos]\z/;
+  die "$id has no script\n" unless defined $script{$cp};
+  my $n = $name{$cp} // $prefix{$cp};
+  die "$id has no name\n" unless defined $n;
+  die "$id has an unexpected name: $n\n" unless $n =~ /\A[A-Z0-9][A-Z0-9 -]*\z/;
+  if (defined $name{$cp}) {
+    push @chars, join "\t", 'c', sprintf('%04X', $cp), $category{$cp}, $script{$cp}, $age{$cp}, $n;
+    next;
+  }
+  die "$id pattern prefix does not end in a hyphen: $n\n" unless $n =~ /-\z/;
+  my $key = join "\t", $category{$cp}, $script{$cp}, $age{$cp}, $n;
+  if (@runs && $runs[-1]{last} == $cp - 1 && $runs[-1]{key} eq $key) { $runs[-1]{last} = $cp }
+  else { push @runs, { first => $cp, last => $cp, key => $key } }
+}
+
+for my $b (@blocks) {
+  die "Blocks.txt: unexpected block name $b->[2]\n" unless $b->[2] =~ /\A[A-Za-z0-9][A-Za-z0-9 -]*\z/;
+}
+
+my %count = (
+  named           => scalar @chars,
+  runs            => scalar @runs,
+  run_code_points => 0,
+  blocks          => scalar @blocks,
+);
+$count{run_code_points} += $_->{last} - $_->{first} + 1 for @runs;
+
+# Keyed by path under the source URL, so each key plus $SOURCE is where it came from.
+my %sha = map { $_->[0] => Digest::SHA->new(256)->addfile("$dir/$_->[1]")->hexdigest } @FILES;
+
+my $out = <<"PERL";
+package Bot::Runtime::UnicodeLookup::Additions;
+# ABSTRACT: Characters added to Unicode after the baseline version, for unicode_lookup
+#
+# Generated by script/update-unicode-additions from the Unicode Character
+# Database; do not edit by hand. Rerun that script to update it.
+use strict;
+use warnings;
+
+our \$UNICODE_VERSION = '$version';
+our \$BASELINE        = '$opt{baseline}';
+our \$SOURCE          = 'https://www.unicode.org/Public/$version/ucd/';
+# SHA-256 of each input file, keyed by its path under \$SOURCE.
+our %SHA256 = (
+@{[ join '', map { "  '$_' => '$sha{$_}',\n" } sort keys %sha ]});
+our %COUNTS = (
+  named           => $count{named},
+  runs            => $count{runs},
+  run_code_points => $count{run_code_points},
+  blocks          => $count{blocks},
+);
+
+# The records after __DATA__, read once. Tab-separated:
+#   r  first, last, category, script, age, name prefix (the name is the
+#      prefix followed by the code point in hex)
+#   c  code point, category, script, age, name
+#   b  first, last, block name (every block in this Unicode version)
+# Script names use Perl's spelling (Egyptian_hieroglyphs, not Egyptian_Hieroglyphs).
+my \@LINES;
+
+sub lines {
+  unless (\@LINES) {
+    local \$/ = "\\n";
+    while (my \$line = <DATA>) {
+      chomp \$line;
+      push \@LINES, \$line;
+    }
+    close DATA;
+  }
+  return \@LINES;
+}
+
+1;
+__DATA__
+PERL
+$out .= join("\t", 'r', sprintf('%04X', $_->{first}), sprintf('%04X', $_->{last}), $_->{key}) . "\n" for @runs;
+$out .= "$_\n" for @chars;
+$out .= join("\t", 'b', sprintf('%04X', $_->[0]), sprintf('%04X', $_->[1]), $_->[2]) . "\n" for @blocks;
+
+open my $fh, '>', "$opt{out}.tmp" or die "$opt{out}.tmp: $!\n";
+print {$fh} $out;
+close $fh or die "$opt{out}.tmp: $!\n";
+rename "$opt{out}.tmp", $opt{out} or die "rename to $opt{out}: $!\n";
+
+printf "Unicode %s, characters after %s: %d named, %d in %d pattern runs (%d total); %d blocks -> %s\n",
+  $version, $opt{baseline}, $count{named}, $count{run_code_points}, $count{runs},
+  $count{named} + $count{run_code_points}, $count{blocks}, $opt{out};
+
+# "first..last ; value # comment" lines as [first, last, value].
+sub ranges {
+  my ($path) = @_;
+  open my $fh, '<', $path or die "$path: $!\n";
+  my @out;
+  while (my $line = <$fh>) {
+    next if $line =~ /\A\s*(?:#|\z)/;
+    $line =~ /\A([0-9A-F]{4,6})(?:\.\.([0-9A-F]{4,6}))?\s*;\s*([^#]*?)\s*(?:#.*)?\z/s
+      or die "$path: cannot read line: $line";
+    push @out, [ hex $1, hex($2 // $1), $3 ];
+  }
+  return @out;
+}
+
+# Perl writes a multi-word script name with only its first letter capitalized
+# (Egyptian_hieroglyphs); one-word names stay as the UCD writes them.
+sub perl_script_name {
+  my ($s) = @_;
+  return $s =~ /_/ ? ucfirst lc $s : $s;
+}
+
+sub final_version {
+  my ($path) = @_;
+  open my $fh, '<', $path or die "$path: $!\n";
+  local $/;
+  my $text = <$fh>;
+  # The version must end there: "18.0.0-beta" or "18.0.0.1" is not a final release.
+  return $1 if $text =~ /final data files for version (\d+\.\d+\.\d+)(?![\w.-])/;
+  die "$path does not describe final data files; refusing a draft or beta\n";
+}
+
+sub usage {
+  return <<'USAGE';
+usage: script/update-unicode-additions --version X.Y.Z [--baseline 15.0] [--out PATH]
+       script/update-unicode-additions --ucd-dir DIR [--version X.Y.Z] [--baseline 15.0] [--out PATH]
+USAGE
+}

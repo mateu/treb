@@ -24,6 +24,9 @@ launches queue behind a lock in `log/connect-slot/` and start
 - `with-astrid-env.sh <cmd>` — run an arbitrary command with Astrid's environment loaded
 - `with-critic-env.sh <cmd>` — run an arbitrary command with Critic's environment loaded
 
+## Unicode data
+- `update-unicode-additions --version X.Y.Z` — regenerate `lib/Bot/Runtime/UnicodeLookup/Additions.pm`, the characters added to Unicode after Perl's own tables that `unicode_lookup` falls back to, from that release of the Unicode Character Database. Run it after each new Unicode release (usually September); `--ucd-dir DIR` uses files already downloaded.
+
 ## Quick examples
 - Run the primary live theater regression against Treb's real model:
   - `IRC_HARNESS_MODE=real IRC_HARNESS_REAL_MODEL='kimi-k2.5:cloud' IRC_HARNESS_SCENARIO=theater-grand-bordeaux script/run-local-irc-harness.sh`

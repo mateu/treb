@@ -43,11 +43,18 @@ my @ogham_names = (
 );
 my $no_raw = qr/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/;
 
+# The Unicode version misses are checked against (#116 D-5).
+my $as_of = Bot::Runtime::UnicodeLookup::as_of_version();
+
 subtest 'AC-1: description steers the model away from recall' => sub {
     my $description = $lookup_tool->{description} || '';
     like($description, qr/instead of recalling code points, character names, scripts/i, 'tells the model not to recall');
     like($description, qr/U\+169B/, 'names the code point form that prompted it');
     is_deeply([sort keys %{ $lookup_tool->{input_schema}{properties} || {} }], [qw(codepoints name text)], 'three inputs');
+    like($description, qr/\Qcovering Unicode $as_of. \E/, 'says which Unicode version it covers (116/AC-7)');
+    local $Bot::Runtime::UnicodeLookup::PERL_UNICODE = '19.0.0';
+    my ($rebuilt) = grep { $_->{name} eq 'unicode_lookup' } @{ Bot::Runtime::MCPServer::_tool_specs(self => $bot) };
+    like($rebuilt->{description}, qr/\Qcovering Unicode 19.0. \E/, 'the version comes from the lookup module, not from the description text');
 };
 
 subtest 'AC-2: text gives one exact line per character' => sub {
@@ -82,9 +89,9 @@ subtest 'AC-3: codepoints accepts U+, u+ and 0x and reports bad items alone' => 
 subtest 'AC-4: name finds the character, case-insensitively' => sub {
     is(lookup(name => 'ogham letter uath'), "U+1686 \x{1686} OGHAM LETTER UATH (script Ogham, block Ogham, category Lo)", 'lowercase name');
     is(lookup(name => '  Ogham   Letter  Uath '), lookup(name => 'OGHAM LETTER UATH'), 'surrounding and repeated spaces ignored');
-    is(lookup(name => 'OGHAM LETTER HOBBIT'), 'No Unicode character is named "OGHAM LETTER HOBBIT".', 'unknown name says so');
-    is(lookup(name => "\x{3}BEL"), "No Unicode character is named \"\x{FFFD}BEL\".", 'an unknown name is echoed without its control character');
-    is(length(lookup(name => 'Q' x 300)), length('No Unicode character is named "".') + 83, 'a long unknown name is cut to 80 characters');
+    is(lookup(name => 'OGHAM LETTER HOBBIT'), qq{No character is named "OGHAM LETTER HOBBIT" as of Unicode $as_of.}, 'unknown name says so, with the version checked');
+    is(lookup(name => "\x{3}BEL"), qq{No character is named "\x{FFFD}BEL" as of Unicode $as_of.}, 'an unknown name is echoed without its control character');
+    is(length(lookup(name => 'Q' x 300)), length(qq{No character is named "" as of Unicode $as_of.}) + 83, 'a long unknown name is cut to 80 characters');
     is(lookup(name => 'LATIN CAPITAL LETTER A WITH MACRON AND GRAVE'), '"LATIN CAPITAL LETTER A WITH MACRON AND GRAVE" names a sequence of 2 characters, not a single character.', 'a named sequence is not a character name');
     is(lookup(name => 'u+1686'), '"u+1686" is a code point, not a name; pass it as codepoints.', 'a code point given as a name points to codepoints');
 };
@@ -97,7 +104,7 @@ subtest 'AC-5: no raw control, format, surrogate, private-use or unassigned outp
     is($lines[2], 'U+009A SINGLE CHARACTER INTRODUCER (script Common, block Latin-1 Supplement, category Cc)', 'C1 control named');
     is($lines[3], 'U+200B ZERO WIDTH SPACE (script Common, block General Punctuation, category Cf)', 'invisible format character named');
     is($lines[5], 'U+E000 <private use> (script Unknown, block Private Use Area, category Co)', 'private use labelled');
-    is($lines[6], 'U+0378 <unassigned> (block Greek and Coptic)', 'unassigned labelled');
+    is($lines[6], "U+0378 <unassigned as of Unicode $as_of> (block Greek and Coptic)", 'unassigned labelled with the version checked');
     is($lines[7], 'U+FDD0 <noncharacter> (block Arabic Presentation Forms-A)', 'noncharacter labelled');
     is($lines[9], "U+1F600 \x{1F600} GRINNING FACE (script Common, block Emoticons, category So)", 'non-BMP character shown');
 
@@ -135,6 +142,94 @@ subtest 'AC-7 support: each call is logged' => sub {
     $bot->{infos} = [];
     lookup(codepoints => 'U+1686, U+1687');
     is_deeply($bot->{infos}, ['MCP unicode_lookup called (codepoints) => 2 line(s)'], 'log line names the input and the result size');
+};
+
+# #116: characters added after Perl's Unicode 15.0 tables come from the
+# generated Additions table, in the same line format. One per version and per
+# kind of name; pattern names are the prefix plus the code point.
+my %newer = (
+    0x2EBF0 => "U+2EBF0 \x{2EBF0} CJK UNIFIED IDEOGRAPH-2EBF0 (script Han, block CJK Unified Ideographs Extension I, category Lo)",
+    0x1FAE9 => "U+1FAE9 \x{1FAE9} FACE WITH BAGS UNDER EYES (script Common, block Symbols and Pictographs Extended-A, category So)",
+    0x13460 => "U+13460 \x{13460} EGYPTIAN HIEROGLYPH-13460 (script Egyptian_hieroglyphs, block Egyptian Hieroglyphs Extended-A, category Lo)",
+    0x10D69 => "U+10D69 \x{25CC}\x{10D69} GARAY VOWEL SIGN E (script Garay, block Garay, category Mn)",
+    0x1FAEA => "U+1FAEA \x{1FAEA} DISTORTED FACE (script Common, block Symbols and Pictographs Extended-A, category So)",
+    0x323B0 => "U+323B0 \x{323B0} CJK UNIFIED IDEOGRAPH-323B0 (script Han, block CJK Unified Ideographs Extension J, category Lo)",
+    0x1FADD => "U+1FADD \x{1FADD} PICKLE (script Common, block Symbols and Pictographs Extended-A, category So)",
+    0x3D000 => "U+3D000 \x{3D000} SMALL SEAL CHARACTER-3D000 (script Seal, block Seal, category Lo)",
+);
+my @newer = sort { $a <=> $b } keys %newer;
+
+subtest '116/AC-1: characters added after Unicode 15.0, by code point and by text' => sub {
+    is(lookup(codepoints => join ' ', map { sprintf 'U+%04X', $_ } @newer), join("\n", @newer{@newer}), 'one exact line each, 15.1 through 18.0');
+    is(lookup(text => join '', map { chr } @newer), join("\n", @newer{@newer}), 'the same characters sent as text');
+};
+
+subtest '116/AC-2: name mode finds newer characters' => sub {
+    is(lookup(name => 'pickle'), $newer{0x1FADD}, 'an individually named character, case-insensitively');
+    is(lookup(name => 'CJK UNIFIED IDEOGRAPH-323B0'), $newer{0x323B0}, 'a pattern name');
+    is(lookup(name => 'small seal character-3d000'), $newer{0x3D000}, 'a pattern name in lower case');
+    is(lookup(name => 'CJK UNIFIED IDEOGRAPH-2EE5E'), qq{No character is named "CJK UNIFIED IDEOGRAPH-2EE5E" as of Unicode $as_of.}, 'one past the end of Extension I is not a character');
+    is(lookup(name => 'CJK UNIFIED IDEOGRAPH-0323B0'), qq{No character is named "CJK UNIFIED IDEOGRAPH-0323B0" as of Unicode $as_of.}, 'a zero-padded code point is not the name, as in Perl');
+    is(lookup(name => 'SMALL SEAL CHARACTER-323B0'), qq{No character is named "SMALL SEAL CHARACTER-323B0" as of Unicode $as_of.}, 'a prefix names only code points in its own runs');
+};
+
+subtest '116/AC-3: misses name the Unicode version checked' => sub {
+    is(lookup(codepoints => 'U+2EE5E'), "U+2EE5E <unassigned as of Unicode $as_of> (block CJK Unified Ideographs Extension I)", 'the block of a code point in a block newer than Perl comes from the table');
+    my $as_of_with = sub { local $Bot::Runtime::UnicodeLookup::PERL_UNICODE = shift; return Bot::Runtime::UnicodeLookup::as_of_version() };
+    is($as_of_with->('14.0.0'), '14.0', 'perl older than the baseline: only its own version is vouched for');
+    is($as_of_with->('15.0.0'), '18.0', 'perl at the baseline: the table version');
+    is($as_of_with->('17.0.0'), '18.0', 'perl between the baseline and the table: the table version');
+    is($as_of_with->('19.0.0'), '19.0', 'perl newer than the table: its own version');
+    local $Bot::Runtime::UnicodeLookup::PERL_UNICODE = '14.0.0';
+    is(lookup(codepoints => 'U+0378'), 'U+0378 <unassigned as of Unicode 14.0> (block Greek and Coptic)', 'the message uses the rule');
+};
+
+subtest '116/AC-4: the table spells names the way Perl does' => sub {
+    my $table = Bot::Runtime::UnicodeLookup::_additions();
+    my %perl_script = map { lc($_) => $_ } keys %{ Unicode::UCD::charscripts() };
+    my %table_script = map { $_->{script} => 1 } values(%{ $table->{chars} }), @{ $table->{runs} };
+    my @shared = grep { $perl_script{ lc $_ } } sort keys %table_script;
+    cmp_ok(scalar @shared, '>=', 5, 'the table uses scripts Perl knows: ' . join(', ', @shared));
+    is_deeply([grep { $_ ne $perl_script{ lc $_ } } @shared], [], 'each spelled exactly as Perl spells it');
+    my @blocks = @{ $table->{blocks} };
+    my @known_blocks = grep { Unicode::UCD::charblock($_->[0]) ne 'No_Block' } @blocks;
+    cmp_ok(scalar @known_blocks, '>', 300, 'the table lists blocks Perl knows');
+    is_deeply([map { $_->[2] } grep { Unicode::UCD::charblock($_->[0]) ne $_->[2] || Unicode::UCD::charblock($_->[1]) ne $_->[2] } @known_blocks], [], 'each with Perl\'s name at both ends');
+    is_deeply([grep { $blocks[$_][0] > $blocks[$_][1] || ($_ && $blocks[$_ - 1][1] >= $blocks[$_][0]) } 0 .. $#blocks], [], 'blocks are in order and do not overlap');
+    my $table_block = sub { my ($cp) = @_; my ($b) = grep { $cp >= $_->[0] && $cp <= $_->[1] } @blocks; return $b ? $b->[2] : 'No_Block' };
+    my @stored = ((sort { $a <=> $b } keys %{ $table->{chars} }), map { ($_->{first}, $_->{last}) } @{ $table->{runs} });
+    is_deeply([map { sprintf 'U+%04X', $_ } grep { $table_block->($_) eq 'No_Block' } @stored], [], 'every stored character lies in a stored block');
+    # On a perl whose own tables know some of these characters, the two must agree on every field of the line.
+    my $compared = 0;
+    for my $cp (@stored) {
+        my $info = Unicode::UCD::charinfo($cp) or next;
+        $compared++;
+        my $added = Bot::Runtime::UnicodeLookup::_added_char($cp);
+        is(join('|', @{$added}{qw(name category script)}, $table_block->($cp)),
+           join('|', charnames::viacode($cp), $info->{category}, Unicode::UCD::charscript($cp), Unicode::UCD::charblock($cp)),
+           sprintf('U+%04X: the table agrees with Perl', $cp));
+    }
+    note("characters that Perl $Bot::Runtime::UnicodeLookup::PERL_UNICODE also knows: $compared");
+};
+
+subtest '116/AC-6: the table matches its header' => sub {
+    no warnings 'once';
+    is($Bot::Runtime::UnicodeLookup::Additions::UNICODE_VERSION, '18.0.0', 'Unicode version');
+    is($Bot::Runtime::UnicodeLookup::Additions::BASELINE, '15.0', 'baseline');
+    is($Bot::Runtime::UnicodeLookup::Additions::SOURCE, 'https://www.unicode.org/Public/18.0.0/ucd/', 'source');
+    my %sha = %Bot::Runtime::UnicodeLookup::Additions::SHA256;
+    is_deeply([sort keys %sha], [qw(Blocks.txt DerivedAge.txt NameAliases.txt ReadMe.txt Scripts.txt UnicodeData.txt extracted/DerivedName.txt)], 'a checksum for every input file, keyed by its path under the source URL');
+    is_deeply([grep { !/\A[0-9a-f]{64}\z/ } values %sha], [], 'each a SHA-256');
+    my $table = Bot::Runtime::UnicodeLookup::_additions();
+    my $run_cps = 0;
+    $run_cps += $_->{last} - $_->{first} + 1 for @{ $table->{runs} };
+    is_deeply(
+        { named => scalar(keys %{ $table->{chars} }), runs => scalar @{ $table->{runs} }, run_code_points => $run_cps, blocks => scalar @{ $table->{blocks} } },
+        \%Bot::Runtime::UnicodeLookup::Additions::COUNTS,
+        'parsed records match the header counts',
+    );
+    is(keys(%{ $table->{chars} }) + $run_cps, 23_622, 'every character added in 15.1 through 18.0');
+    is(scalar keys %{ $table->{names} }, scalar keys %{ $table->{chars} }, 'no two characters share a name');
 };
 
 done_testing;
