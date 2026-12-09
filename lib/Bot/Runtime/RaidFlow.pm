@@ -227,6 +227,12 @@ sub do_raid {
     return;
   }
 
+  # Tools called from here on belong to this turn; clean_ai_output names them
+  # if the reply needs a mojibake repair. The list lives on the pending turn,
+  # so a retry scheduled after a rate limit keeps the earlier attempt's tools
+  # and a new turn starts empty.
+  $self->{_turn_tool_names} = $pending->{tool_names} //= [];
+
   if ($self->can('_raid_in_progress')) {
     $self->_raid_in_progress(1);
   }

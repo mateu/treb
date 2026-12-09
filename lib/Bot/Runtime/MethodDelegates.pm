@@ -104,8 +104,8 @@ sub install_shared_delegates {
       return Bot::OutputCleanup::repair_mojibake_text($text);
     },
     _clean_text_for_irc => sub {
-      my ($self, $text) = @_;
-      return Bot::OutputCleanup::clean_text_for_irc($text);
+      my ($self, $text, $repairs) = @_;
+      return Bot::OutputCleanup::clean_text_for_irc($text, $repairs);
     },
     _is_non_substantive_output => sub {
       my ($self, $text) = @_;

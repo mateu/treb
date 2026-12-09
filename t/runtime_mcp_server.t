@@ -267,4 +267,14 @@ for my $case (
     }
 }
 
+# #118: a reply's mojibake repair log names the tools of its turn, so every
+# registered tool records its name when called (do_raid starts each list).
+subtest '118/AC-8: every tool call records its name for the turn' => sub {
+    $bot->{_turn_tool_names} = [];
+    is($tools{stay_silent}{code}->($tool, { reason => 'n/a' }), '__SILENT__', 'the result is unchanged');
+    is($tools{recall_history}{code}->($tool, { query => 'deploy' }), 'history:deploy', 'a second tool, also unchanged');
+    like($tools{list_alarms}{code}->($tool, 'not a hash'), qr/\AError: Invalid arguments/, 'a reminder tool from its own module');
+    is_deeply($bot->{_turn_tool_names}, [qw(stay_silent recall_history list_alarms)], 'names recorded in call order');
+};
+
 done_testing;
