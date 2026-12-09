@@ -48,6 +48,8 @@ $tools{github_commit_files}{code}->(bless({},'ProxyTool'),{repo=>'burt-agent/wor
         self.assertEqual(envelope['requester'], 'mateu')
         self.assertEqual(envelope['channel'], '#ai')
         self.assertEqual(envelope['network'], 'irc.perl.org')
+        # The only speaker in the turn is the allowlisted writer, so the runtime vouches for it.
+        self.assertIs(envelope['write_authority'], True)
         self.assertNotIn('capability', envelope)
         self.assertNotIn('grant', envelope)
         self.assertNotIn('id', envelope)
@@ -65,7 +67,8 @@ print encode_json([grep {!exists $tools{$_}} qw(create_repo_pull_request inspect
         self.assertEqual(json.loads(result.stdout), ['create_repo_pull_request', 'inspect_repo_pull_request', 'merge_repo_pull_request'])
 
     def test_runtime_dispatch_selects_saved_feature_over_later_base_only_and_stub_publishes(self):
-        envelope = {k: v for k, v in self.runtime_publish_envelope().items() if k in ('action', 'scope', 'requester', 'channel', 'network')}
+        envelope = {k: v for k, v in self.runtime_publish_envelope().items()
+                    if k in ('action', 'scope', 'requester', 'channel', 'network', 'write_authority')}
         with tempfile.TemporaryDirectory() as tmp:
             token = Path(tmp) / 'token'; token.write_text('ghp_' + 'OfflineTestCredential' * 2); token.chmod(0o600)
             broker = Broker(tmp, token, execute=lambda job: {'reason': 'exited', 'exit_code': 0,

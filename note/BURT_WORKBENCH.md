@@ -379,10 +379,24 @@ write budget. Burt must only claim what tool receipts show.
   can do is allowed.
 * **Authorization.** Reads need only the trusted human envelope (Burt,
   `irc.perl.org`, `#ai`/`#mateu-test`, fresh request). Writes (POST/PUT/PATCH/
-  DELETE and `github_commit_files`) additionally require the envelope's
-  `irc_fold` requester to be listed in `BURT_GITHUB_WRITERS` (comma-separated,
-  folded the same way; empty means no writes). The requester always comes from
-  the runtime envelope, never tool arguments. Pull-request endpoints are used
+  DELETE and `github_commit_files`) additionally require **every message in the
+  turn** to come from a writer in `BURT_GITHUB_WRITERS` (comma-separated; empty
+  means no writes). An entry is `nick`, or `nick!user@host` to pin the nick to
+  the user@host the IRC server reports for the speaker; `*` and `?` are
+  wildcards there (`mateu!*@host.example.net`). A bare nick accepts any host, so
+  anyone who takes that nick is a writer: pin every entry where the network has
+  no nick registration. The model reads all of a turn's messages, so one other
+  speaker, another bot, or an activity follow-up wake (which carries words
+  someone else supplied) leaves the turn without write authority; the writer
+  asks again in a message of their own. Only the runtime sees IRC, so it makes
+  this decision and sends it as the envelope's boolean `write_authority`. The
+  broker writes only when that is `true` **and** the requester's nick is on its
+  own copy of the list; a missing value means no. A malformed entry stops the
+  bot at startup and names nobody in the broker. The requester always comes from
+  the runtime envelope, never tool arguments. This does not stop a writer's own
+  turn from being steered by text the model reads elsewhere (the recent
+  transcript, notes, fetched pages); the denylist and write cap still bound
+  that. Pull-request endpoints are used
   through `github_api` with the account token; account-readable repository sandbox reads and
   saved-job commits also use that account token. An installed but unsafe account token fails closed.
 * **Budget.** At most `BURT_GITHUB_WRITE_CAP` (default 60) writes per task,
@@ -419,12 +433,15 @@ write budget. Burt must only claim what tool receipts show.
    `install -d -m 700 ~/.config/burt-github` and write it with
    `install -m 600 /dev/stdin ~/.config/burt-github/token` (no symlink).
 2. Create `~/.config/burt-github/workbench.env` (mode 600) with
-   `BURT_GITHUB_WRITERS=<comma-separated IRC nicks>` and optionally
-   `BURT_GITHUB_WRITE_CAP=60`. It contains no secret. Both
+   `BURT_GITHUB_WRITERS=<comma-separated nick or nick!user@host entries>` and
+   optionally `BURT_GITHUB_WRITE_CAP=60`. It contains no secret. Both
    `burt-workbench.service` and the isolated `burt-sandbox.service` override
    load it with `EnvironmentFile=-%h/.config/burt-github/workbench.env`.
    `run-burt-isolated.sh` passes only `BURT_GITHUB_WRITERS` into the bot
-   namespace (a fail-fast mirror; the broker remains authoritative).
+   namespace. The runtime checks who spoke; the broker checks the nick again
+   and holds the token. Deploy both from the same commit: a broker older than
+   the `write_authority` field rejects every request from a newer runtime, and
+   a newer broker refuses every write from an older one.
 3. Install the updated broker files and unit, `systemctl --user daemon-reload`,
    restart `burt-workbench.service`, then restart Burt, and ask Burt to call
    `github_whoami`.

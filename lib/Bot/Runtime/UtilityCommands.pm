@@ -4,6 +4,7 @@ use strict;
 use warnings;
 
 use Exporter 'import';
+use Bot::IRCIdentity qw(irc_allowlist irc_allowed);
 
 our @EXPORT_OK = qw(
   handle_public_utility_command
@@ -23,8 +24,26 @@ sub handle_public_utility_command {
     : _handle_strict_style($self, $chan, $msg);
   return 1 if $handled;
 
-  $handled = _handle_persona_commands($self, $chan, $msg, $notes_mode);
+  $handled = _handle_persona_commands($self, $chan, $msg, $notes_mode, $args{nick}, $args{userhost});
   return $handled ? 1 : 0;
+}
+
+# Persona settings change how the bot behaves for everyone and persist across
+# restarts, so only an operator may change them: BOT_OPERATORS (comma-separated
+# nick or nick!user@host entries), or BURT_GITHUB_WRITERS when that is not set.
+# With neither, nobody can change them from IRC. Reading them stays open.
+sub _is_operator {
+  my ($nick, $userhost) = @_;
+  my $list = defined $ENV{BOT_OPERATORS} ? $ENV{BOT_OPERATORS} : ($ENV{BURT_GITHUB_WRITERS} // '');
+  my $operators = eval { irc_allowlist($list) } or return 0;
+  return irc_allowed($operators, $nick, $userhost);
+}
+
+sub _refuse_persona_change {
+  my ($self, $channel, $nick) = @_;
+  $self->_send_to_channel($channel,
+    (defined $nick && length $nick ? "$nick: " : '') . 'only an operator can change persona settings.');
+  return 1;
 }
 
 sub _send_if_non_empty {
@@ -34,7 +53,7 @@ sub _send_if_non_empty {
 }
 
 sub _handle_persona_commands {
-  my ($self, $channel, $msg, $notes_mode) = @_;
+  my ($self, $channel, $msg, $notes_mode, $speaker, $userhost) = @_;
 
   if ($msg =~ /^(?:([A-Za-z0-9_\-]+):\s+persona\s+full\s*)$/i) {
     return 0 unless lc($1) eq lc($self->get_nickname);
@@ -44,8 +63,10 @@ sub _handle_persona_commands {
   }
 
   if ($msg =~ /^([A-Za-z0-9_\-]+):\s+persona\s+set\s+(\S+)\s+(?:=\s*)?(\S+)\s*$/i) {
-    return 0 unless lc($1) eq lc($self->get_nickname);
-    my ($ok, $line) = $self->_set_persona_trait($2, $3);
+    my ($target_nick, $trait, $value) = ($1, $2, $3);
+    return 0 unless lc($target_nick) eq lc($self->get_nickname);
+    return _refuse_persona_change($self, $channel, $speaker) unless _is_operator($speaker, $userhost);
+    my ($ok, $line) = $self->_set_persona_trait($trait, $value);
     $self->_send_to_channel($channel, $line);
     return 1;
   }
@@ -63,6 +84,7 @@ sub _handle_persona_commands {
     my $token = lc($arg);
     return 1 if $token eq 'full' || $token eq 'set' || $token eq 'get';
     if ($arg =~ /^\d+$/) {
+      return _refuse_persona_change($self, $channel, $speaker) unless _is_operator($speaker, $userhost);
       my ($ok, $line) = $self->_apply_persona_preset($arg);
       $self->_send_to_channel($channel, $line);
       return 1;

@@ -139,7 +139,7 @@ my @requests;
     qr/documentation/, 'reference dispatch succeeds through broker');
 }
 my $reference = $requests[-1];
-is_deeply([sort keys %$reference], [sort qw(action channel key network requester scope)],
+is_deeply([sort keys %$reference], [sort qw(action channel key network requester scope write_authority)],
   'structured reference dispatch derives provenance only from runtime state');
 is($reference->{requester}, 'mateu', 'dispatch derives requester');
 is($reference->{channel}, '#ai', 'dispatch derives channel');
@@ -205,7 +205,7 @@ my @run_requests;
 }
 my ($run) = grep { $_->{action} eq 'run' } @run_requests;
 is_deeply([sort grep { $_ ne 'files' && $_ ne 'argv' && $_ ne 'title' } keys %$run],
-  [sort qw(action channel network requester scope)], 'run adds only derived provenance');
+  [sort qw(action channel network requester scope write_authority)], 'run adds only derived provenance');
 ok(!exists($run->{capability}) && !exists($run->{grant}), 'run has no authorization payload');
 is($bot->{pending}{coding_attempts_remaining}, 12, 'broker attempt receipt reaches runtime state');
 
