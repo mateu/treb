@@ -290,7 +290,8 @@ sub _tool_specs {
     },
     {
       name         => 'unicode_lookup',
-      description  => 'Exact Unicode facts from the Unicode tables. Use this instead of recalling code points, character names, scripts or blocks: '
+      description  => 'Exact Unicode facts from the Unicode tables, covering Unicode ' . Bot::Runtime::UnicodeLookup::as_of_version() . '. '
+        . 'Use this instead of recalling code points, character names, scripts or blocks: '
         . 'whenever someone sends unusual characters (runes, Ogham, other scripts, symbols, emoji) or code points like U+169B, call it before you name, count, transliterate or explain them. '
         . 'Give exactly one of text (the characters), codepoints (U+XXXX or 0xXXXX, comma or space separated) or name (an exact Unicode character name). '
         . 'Returns one line per character with its code point, official name, script, block and category; at most 64 per call.',
