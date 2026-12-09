@@ -18,12 +18,15 @@ my ($w) = map { $ARGV[$_ + 1] } grep { $ARGV[$_] eq '-w' } 0 .. $#ARGV;
 $| = 1;
 my $left = $ENV{FAKE_CURL_BYTES};
 while ($left > 0) { my $n = $left > 65536 ? 65536 : $left; print 'a' x $n; $left -= $n; }
-$w =~ s/%\{content_type\}/text\/plain/;
+my %field = (content_type => 'text/plain', http_code => 200, remote_ip => '93.184.216.34', redirect_url => '');
+$w =~ s/%\{(\w+)\}/$field{$1}/g;
 print $w;
 SH
 close $fh;
 chmod 0755, "$dir/curl";
 local $ENV{PATH} = "$dir:$ENV{PATH}";
+# example.test does not resolve; the public-address check is tested in url_fetch_public_only.t.
+{ no warnings 'redefine'; *Bot::Runtime::WebTools::_resolve_ipv4 = sub { '93.184.216.34' }; }
 
 subtest 'body under the cap is complete and keeps its Content-Type' => sub {
   local $ENV{FAKE_CURL_BYTES} = 5000;

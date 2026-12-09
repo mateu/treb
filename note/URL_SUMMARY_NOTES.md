@@ -50,3 +50,37 @@ Follow-up (same day): addressed stop requests from humans now cancel the
 channel's queued output (`Dispatch::clear_send_queue`). Gotcha found while
 testing against real POE: `POE::Kernel->delay_add` returns 0 on success, not an
 alarm ID, so `send_to_channel` now schedules with `delay_set`, which does.
+
+## 2026-12-09 — public addresses only
+
+`summarize_url` takes URLs from anyone who can talk to a bot, and the bots run
+on hosts that can also reach loopback, LAN and tailnet services. `_fetch_url`
+passed the URL to `curl -L` unchecked, so the destination was whatever the URL,
+a DNS answer or a redirect said.
+
+Now, in `Bot::Runtime::WebTools`:
+
+- The URL is parsed strictly and rebuilt, so this code and curl read the same
+  host. Credentials, backslashes, IPv6 literals, single-label names and address
+  forms other than a plain dotted quad are refused.
+- A name is resolved once, in a child process bounded by the fetch deadline.
+  Every address must be public IPv4, and curl is pinned to those addresses with
+  `--resolve`, so a second DNS answer cannot move it.
+- IPv6 is not used. A LAN host's global IPv6 address is public by range but
+  reachable only from inside, so a range check cannot protect it.
+- curl follows no redirect (`-L` is gone). Each redirect target goes back
+  through the same checks, up to eight hops within the one 15-second budget.
+- `--globoff` stops `{}` and `[]` in a URL from expanding into many requests,
+  `--noproxy '*'` keeps a proxy from doing the name lookup, `-q` ignores any
+  curlrc, and `--proto =http,https` replaces the old `--proto https,http`,
+  which added to curl's default protocols instead of limiting them.
+- After the transfer, curl's reported peer address must be one of the pinned
+  ones; otherwise the body is discarded.
+
+A refused URL and a name that does not resolve get the same reply, so the tool
+does not reveal which internal names exist. A lookup that fails or times out is
+an ordinary failed fetch.
+
+Not covered: an address that is public by range but belongs to the bot's own
+site. The check uses only the standard library (`Socket`), so there is no new
+module to install.

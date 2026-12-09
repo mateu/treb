@@ -80,7 +80,7 @@ subtest 'summarize_url never nests into raider->raid' => sub {
   local $ENV{PATH} = '/usr/bin:/bin';
   my $out = Bot::Runtime::WebTools::summarize_url($bot, 'https://example.invalid/no-such-host-treb-test');
   is($bot->{raid_calls}, 0, 'raid was not invoked');
-  like($out, qr/URL fetch failed|URL did not yield|Extracted page text|Please provide/i, 'returns tool-safe result');
+  like($out, qr/URL fetch failed|URL not fetched|URL did not yield|Extracted page text|Please provide/i, 'returns tool-safe result');
 };
 
 done_testing;

@@ -93,6 +93,9 @@ subtest 'partial failed HTTP transfer is never accepted' => sub {
   close $fh;
   chmod 0755, "$dir/curl";
   local $ENV{PATH} = $dir;
+  # example.test does not resolve; give it a public address so curl is reached.
+  no warnings 'redefine';
+  local *Bot::Runtime::WebTools::_resolve_ipv4 = sub { '93.184.216.34' };
   is(summarize_url($bot, 'https://example.test/article'), 'URL fetch failed right now.', 'nonzero curl exit rejects partial data');
 };
 
