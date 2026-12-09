@@ -235,7 +235,7 @@ sub _is_trivial_parenthetical {
   my $t = $text;
   $t =~ s/^\s+|\s+$//g;
   return 0 unless length $t;
-  return 1 if $t =~ /^\(\s*(?:\.{1,}|…+|\.\s*\.\s*\.|…\s*…\s*…|uh+|um+|er+|hmm+|hm+|\.\.\.\s*)\s*\)$/i;
+  return 1 if $t =~ /^\(\s*(?:\.{1,}|\x{2026}+|\.\s*\.\s*\.|\x{2026}\s*\x{2026}\s*\x{2026}|uh+|um+|er+|hmm+|hm+|\.\.\.\s*)\s*\)$/i;
   return 1 if $t =~ /^\(\s*(?:pause|beat|silence|quiet|thinking|muttering|listening|watching|observing)\s*\)$/i;
   return 0;
 }

@@ -277,4 +277,14 @@ subtest '118/AC-8: every tool call records its name for the turn' => sub {
     is_deeply($bot->{_turn_tool_names}, [qw(stay_silent recall_history list_alarms)], 'names recorded in call order');
 };
 
+# #120: the accented examples were raw bytes, so the model read them garbled.
+subtest '120/AC-5: the Fuseki description shows real accented letters' => sub {
+    my $description = $tools{fuseki_sparql_query}{description} // '';
+    like($description, qr/Castle\/Ch\x{E2}teau\//, 'Chateau with U+00E2');
+    like($description, qr/`ch\x{E2}teau` vs `chateau`/, 'chateau with U+00E2 beside its plain spelling');
+    like($description, qr/`Pastr\x{E9}` vs `Pastre`/, 'Pastre with U+00E9');
+    like($description, qr/`Ast\x{E9}rix` vs `Asterix`/, 'Asterix with U+00E9');
+    unlike($description, qr/\x{C3}/, 'no garbled U+00C3');
+};
+
 done_testing;

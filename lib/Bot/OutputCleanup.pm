@@ -151,13 +151,13 @@ sub is_silence_intent_output {
   return 0 if $lc =~ /https?:\/\//;
   return 0 if $lc =~ /\b(?:because|since|when|while|after|before|if|but|however|except|unless|for example)\b/;
 
-  return 1 if $lc =~ /^\(?\s*no (?:output|message)\s*\)?[.!?… ]*$/;
-  return 1 if $lc =~ /^\(?\s*(?:no|empty) response(?: needed)?(?:\s*[-:]\s*(?:staying silent\.?|silent))?\s*\)?[.!?… ]*$/;
-  return 1 if $lc =~ /^(?:no response needed|nothing to add|nothing further|no comment)(?:\b.*)?[.!?… ]*$/;
+  return 1 if $lc =~ /^\(?\s*no (?:output|message)\s*\)?[.!?\x{2026} ]*$/;
+  return 1 if $lc =~ /^\(?\s*(?:no|empty) response(?: needed)?(?:\s*[-:]\s*(?:staying silent\.?|silent))?\s*\)?[.!?\x{2026} ]*$/;
+  return 1 if $lc =~ /^(?:no response needed|nothing to add|nothing further|no comment)(?:\b.*)?[.!?\x{2026} ]*$/;
   return 1 if $lc =~ /^stay silent chosen\.?(?: no message sent\.?)?$/;
-  return 1 if $lc =~ /^(?:i(?: am|'m)?\s+)?(?:stay(?:ing)?|remain(?:ing)?|keep(?:ing)?|choose|chose)\s+(?:silent|quiet|to stay silent|to remain silent|not to respond)(?:\b.*)?[.!?… ]*$/;
-  return 1 if $lc =~ /^(?:bot|assistant|i)\s+(?:chose|choose|chooses|is choosing)\s+(?:silence|to stay silent|not to respond)(?:\b.*)?[.!?… ]*$/;
-  return 1 if $lc =~ /^(?:just\s+)?(?:observing|listening|waiting|lurking|standing by)(?:\b.*)?[.!?… ]*$/;
+  return 1 if $lc =~ /^(?:i(?: am|'m)?\s+)?(?:stay(?:ing)?|remain(?:ing)?|keep(?:ing)?|choose|chose)\s+(?:silent|quiet|to stay silent|to remain silent|not to respond)(?:\b.*)?[.!?\x{2026} ]*$/;
+  return 1 if $lc =~ /^(?:bot|assistant|i)\s+(?:chose|choose|chooses|is choosing)\s+(?:silence|to stay silent|not to respond)(?:\b.*)?[.!?\x{2026} ]*$/;
+  return 1 if $lc =~ /^(?:just\s+)?(?:observing|listening|waiting|lurking|standing by)(?:\b.*)?[.!?\x{2026} ]*$/;
 
   if (
     $lc =~ /\b(?:silent|silence|quiet|no output|no response|no reply|no message sent|not to respond|nothing to add|nothing further|no comment|staying silent|remaining quiet|stay silent chosen|sits this out)\b/
@@ -181,7 +181,7 @@ sub is_non_substantive_output {
   my $lc = lc $text;
   $lc =~ s/\s+/ /g;
 
-  return 1 if $lc =~ /^(?:ok|okay|kk|noted|understood|got it|roger|sure|fine|yep|yeah|\.{3}|…|\.)$/;
+  return 1 if $lc =~ /^(?:ok|okay|kk|noted|understood|got it|roger|sure|fine|yep|yeah|\.{3}|\x{2026}|\.)$/;
   return 1 if $lc =~ /^\((?:[^()]|\([^)]*\)){0,120}\)$/ && $lc !~ /[a-z0-9].*[a-z0-9].*[a-z0-9]/;
   return 1 if $lc =~ /^(?:\*.*\*|_.*_)$/ && length($lc) < 80;
   return 1 if $lc =~ /^\(?\s*silent\s*[-:]/;
@@ -204,15 +204,15 @@ sub is_non_substantive_output {
   return 1 if $lc =~ /\b(?:bot-to-bot banter|no human involved|continuing .* without human involvement|staying quiet|remain(?:ing)? quiet|stays quiet|stays silent|without comment|notes the pattern|not speaking)\b/ && length($lc) < 240;
   return 1 if $lc =~ /^(?:silently|quietly|softly|calmly|gently|watchfully|wordlessly|still|silent|quiet)\b/ && length($lc) < 120;
   return 1 if $lc =~ /\b(?:watch(?:ing)?|listen(?:ing)?|lurking|observ(?:e|ing)|waiting|standing by)\b/ && length($lc) < 120 && $lc !~ /https?:\/\//;
-  return 1 if $lc =~ /^(?:i(?: am|'m)? )?(?:stay(?:ing)?|remain(?:ing)?|keep(?:ing)?)\s+(?:silent|quiet)(?:\b.*)?[.!?… ]*$/ && length($lc) < 120;
-  return 1 if $lc =~ /^(?:just )?(?:observing|listening|waiting|lurking|standing by)(?:\b.*)?[.!?… ]*$/ && length($lc) < 120;
-  return 1 if $lc =~ /^\(?(?:quietly|silently|softly|watchfully)\s+(?:listen(?:s|ing)?|observe(?:s|ing)?|lurk(?:s|ing)?|wait(?:s|ing)?)\b.*\)?[.!?… ]*$/ && length($lc) < 160;
-  return 1 if $lc =~ /^(?:no response needed|nothing to add|nothing further|no comment)(?:\b.*)?[.!?… ]*$/ && length($lc) < 120;
+  return 1 if $lc =~ /^(?:i(?: am|'m)? )?(?:stay(?:ing)?|remain(?:ing)?|keep(?:ing)?)\s+(?:silent|quiet)(?:\b.*)?[.!?\x{2026} ]*$/ && length($lc) < 120;
+  return 1 if $lc =~ /^(?:just )?(?:observing|listening|waiting|lurking|standing by)(?:\b.*)?[.!?\x{2026} ]*$/ && length($lc) < 120;
+  return 1 if $lc =~ /^\(?(?:quietly|silently|softly|watchfully)\s+(?:listen(?:s|ing)?|observe(?:s|ing)?|lurk(?:s|ing)?|wait(?:s|ing)?)\b.*\)?[.!?\x{2026} ]*$/ && length($lc) < 160;
+  return 1 if $lc =~ /^(?:no response needed|nothing to add|nothing further|no comment)(?:\b.*)?[.!?\x{2026} ]*$/ && length($lc) < 120;
   return 1 if $lc =~ /\b(?:rafters|tuning|humming|ambient|background)\b/ && length($lc) < 120;
   return 1 if $lc =~ /\battic\b/ && $lc =~ /\b(?:silence|silent|quiet|peace|stillness|holds? its peace)\b/ && length($lc) < 160;
-  return 1 if $lc =~ /^(?:\(?\s*)?(?:silence from the attic|the attic holds its peace)(?:\s*\)?)?[.!… ]*$/;
+  return 1 if $lc =~ /^(?:\(?\s*)?(?:silence from the attic|the attic holds its peace)(?:\s*\)?)?[.!\x{2026} ]*$/;
   return 1 if $lc =~ /\btreehouse\b/ && $lc =~ /\b(?:silence|silent|quiet|peace|stillness|holds? its peace)\b/ && length($lc) < 160;
-  return 1 if $lc =~ /^\(?\s*(?:pause|silence|quiet|stillness|listening)\s*\)?[.!… ]*$/;
+  return 1 if $lc =~ /^\(?\s*(?:pause|silence|quiet|stillness|listening)\s*\)?[.!\x{2026} ]*$/;
   return 1 if $orig !~ /[A-Za-z0-9]/;
 
   return 0;

@@ -48,13 +48,13 @@ is(
 
 is(
   netsplit_report_message(split_reason => 'a.net b.net', nicks => [qw(alice bob)]),
-  'NETSPLIT detected (a.net b.net) — 2 user(s) lost: alice, bob',
+  'NETSPLIT detected (a.net b.net) ' . "\x{2014}" . ' 2 user(s) lost: alice, bob',
   'netsplit_report_message includes split reason and nick list',
 );
 
 is(
   private_message_message(nick => 'alice', host => 'user@example', msg => 'hello'),
-  'PRIVATE MESSAGE from alice (user@example): hello — You can reply using send_private_message.',
+  'PRIVATE MESSAGE from alice (user@example): hello ' . "\x{2014}" . ' You can reply using send_private_message.',
   'private_message_message renders standard PM system message',
 );
 
@@ -79,5 +79,20 @@ like($whois, qr/Channels: \#ai \#perl/, 'whois_text includes channels');
 like($whois, qr/Idle: 42s/, 'whois_text includes idle');
 like($whois, qr/Account: alice_acc/, 'whois_text includes account');
 like($whois, qr/You have 2 saved note\(s\) about this user/, 'whois_text includes note count');
+
+# #120: the em dash was a raw byte literal, so the model got U+00E2 U+0080 U+0094.
+subtest '120/AC-3: notices reach the model with a real em dash' => sub {
+  require JSON::PP;
+  my $json = JSON::PP->new->utf8;    # as Langertha sends a request
+  for my $notice (
+    netsplit_report_message(split_reason => 'a.net b.net', nicks => [qw(alice bob)]),
+    private_message_message(nick => 'alice', host => 'user@example', msg => "caf\x{E9}"),
+  ) {
+    my $sent = $json->decode($json->encode([$notice]))->[0];
+    my ($kind) = $notice =~ /^(\w+)/;
+    like($sent, qr/ \x{2014} /, "$kind: U+2014 after the round trip");
+    unlike($sent, qr/[\x{80}-\x{9F}]/, "$kind: no C1 control");
+  }
+};
 
 done_testing;
