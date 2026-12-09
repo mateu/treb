@@ -51,7 +51,7 @@ sub _log_tool_call {
 }
 
 sub _fuseki_dataset_url {
-  return $ENV{TREB_FUSEKI_URL} || 'http://192.168.1.200:3030/wikidata_venues/sparql';
+  return $ENV{TREB_FUSEKI_URL} || 'http://127.0.0.1:3030/wikidata_venues/sparql';
 }
 
 sub _query_targets_named_graphs {

@@ -478,7 +478,7 @@ above) without a model. Install it with
 then create one OpenClaw command job: daily `0 8 * * *` `--tz America/Denver`,
 `--name burt-workbench-limit-report`, argv
 `["/usr/bin/python3","-I","/home/hunter/.local/share/burt-workbench/limit_report.py"]`,
-`--announce --channel telegram --to 8197479972`. A quiet run prints exactly
+`--announce --channel telegram --to <your chat id>`. A quiet run prints exactly
 `NO_REPLY`, which OpenClaw's command-job delivery suppresses; a run with new
 events prints a plain-text summary.
 

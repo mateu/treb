@@ -170,7 +170,7 @@ like($tools{fuseki_sparql_query}{description}, qr/Only use the "architect data e
         query => 'SELECT ?venue WHERE { ?venue wdt:P31 wd:Q33506 . } LIMIT 5',
     });
     is($json, '[]', 'fuseki tool returns JSON bindings array on success');
-    is($posts[0][0], 'http://192.168.1.200:3030/wikidata_venues/sparql', 'fuseki tool uses wikidata_venues endpoint by default');
+    is($posts[0][0], 'http://127.0.0.1:3030/wikidata_venues/sparql', 'fuseki tool uses a local wikidata_venues endpoint by default');
     like($posts[0][1], qr/GRAPH \?graph \s*\{\s*\?venue wdt:P31 wd:Q33506 \.\s*\}/s, 'fuseki tool wraps plain queries in GRAPH ?graph');
 
     @posts = ();

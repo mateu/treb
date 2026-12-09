@@ -1521,7 +1521,7 @@ class Broker:
         with opener.open(request, timeout=15) as response:
             data = json.loads(response.read(300000))
         url = data.get('html_url', '')
-        if data.get('owner', {}).get('login') != 'burt-agent' or not re.fullmatch(r'https://gist.github.com/burt-agent/[a-f0-9]+', url):
+        if data.get('owner', {}).get('login') != 'burt-agent' or not re.fullmatch(r'https://gist\.github\.com/burt-agent/[a-f0-9]+', url):
             raise BrokerRejection('unexpected gist owner or URL')
         return url
 
