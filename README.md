@@ -183,6 +183,7 @@ shortcut sent that evidence straight to the channel.
 Notes:
 
 - Only `http://` and `https://` URLs are accepted.
+- Only public IPv4 addresses are fetched. A host that resolves to a loopback, private, link-local, carrier-grade NAT or otherwise reserved address is refused, as are IPv6 literals, single-label names, credentials in the URL and non-decimal address forms. Every redirect is checked the same way, at most eight are followed, and the whole fetch has 15 seconds. Write an internationalised host in its `xn--` form.
 - Treb will not summarize pasted links automatically. Bare `:sum <url>` / `sum: <url>` lines are no longer commands; address the bot instead.
 - The URL tool returns readable page text to the active model without a nested LLM call. Markdown, source code, and patches retain their formatting.
 - GitHub PR URLs use the public API to retrieve the description and changed-file patches rather than navigation HTML (up to 100 files, with omissions disclosed).
