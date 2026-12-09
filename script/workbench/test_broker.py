@@ -3,6 +3,7 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from broker import Broker
 from workbench_test_support import envelope as _envelope
 
@@ -406,6 +407,54 @@ class LimitLoggingTests(unittest.TestCase):
         self.assertEqual(events, [{'action': 'run', 'channel': '#ai', 'job': None, 'kind': 'file_count',
                                    'limit': 32, 'scope': self.req['scope'][:12], 'unit': 'files', 'value': None}])
         self.assertEqual(exc.rejection['reason'], 'files must contain 1..32 text files')
+
+
+class GistReceiptTests(unittest.TestCase):
+    """A gist receipt is accepted only for a gist.github.com URL owned by burt-agent."""
+
+    def post_gist(self, html_url, owner='burt-agent'):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        token = Path(tmp.name) / 'token'
+        token.write_text('fake-test-only')
+        token.chmod(0o600)
+        broker = Broker(tmp.name, token, lambda job: {})
+        self.addCleanup(broker.db.close)
+        replies = iter([{'login': 'burt-agent'}, {'html_url': html_url, 'owner': {'login': owner}}])
+
+        class Reply:
+            def __init__(self, data):
+                self.data = json.dumps(data).encode()
+            def __enter__(self):
+                return self
+            def __exit__(self, *exc):
+                return False
+            def read(self, limit):
+                return self.data
+
+        class Opener:
+            def open(self, request, timeout=None):
+                return Reply(next(replies))
+
+        with patch('broker.urllib.request.build_opener', lambda *handlers: Opener()):
+            return broker.post_gist({'files': {}})
+
+    def test_real_gist_url_is_the_receipt(self):
+        url = 'https://gist.github.com/burt-agent/0123456789abcdef'
+        self.assertEqual(self.post_gist(url), url)
+
+    def test_other_hosts_owners_and_shapes_are_refused(self):
+        for url, owner in (
+                ('https://gistXgithub.com/burt-agent/abcdef', 'burt-agent'),
+                ('https://gist.githubXcom/burt-agent/abcdef', 'burt-agent'),
+                ('https://gist.github.com.evil.test/burt-agent/abcdef', 'burt-agent'),
+                ('http://gist.github.com/burt-agent/abcdef', 'burt-agent'),
+                ('https://gist.github.com/someone-else/abcdef', 'burt-agent'),
+                ('https://gist.github.com/burt-agent/abcdef/extra', 'burt-agent'),
+                ('https://gist.github.com/burt-agent/abcdef', 'someone-else'),
+                ('', 'burt-agent')):
+            with self.subTest(url=url, owner=owner), self.assertRaisesRegex(ValueError, 'unexpected gist owner or URL'):
+                self.post_gist(url, owner)
 
 if __name__ == '__main__':
     unittest.main()
