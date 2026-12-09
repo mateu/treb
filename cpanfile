@@ -1,4 +1,5 @@
 requires 'Moses';
+requires 'IRC::Utils';
 requires 'IO::Async::Loop::POE';
 requires 'Future::AsyncAwait';
 requires 'Net::Async::MCP';

@@ -2,6 +2,9 @@ use strict;
 use warnings;
 use Test::More;
 
+# Must match NON_ASCII_PROBE in script/irc_harness.py.
+my $non_ascii_probe = "\x{169B}\x{1693}\x{1682}\x{1682}\x{1691}\x{1680}\x{1681}\x{1692}\x{168F}\x{1688}\x{1681}\x{1691}\x{1688}\x{169C} caf\x{E9} \x{1F600}";
+
 my $should_run = ($ENV{RUN_IRC_HARNESS_DETERMINISTIC} // '') ne '' || ($ENV{CI} // '') ne '';
 
 if (!$should_run) {
@@ -46,7 +49,18 @@ if ($rc == 0 && $run_dir) {
         is($dbh->selectrow_array("SELECT COUNT(*) FROM public_messages WHERE message='time:' AND nick='Alice'"),1,
             "$bot journals exact utility command before command handler consumes it");
         $dbh->disconnect;
+
+        # The probe arrives as UTF-8 octets; the bot must store decoded characters, not mojibake.
+        my $udbh=DBI->connect("dbi:SQLite:dbname=$db",'','',{RaiseError=>1,sqlite_unicode=>1});
+        is($udbh->selectrow_array("SELECT COUNT(*) FROM public_messages WHERE nick='Alice' AND direction='in' AND instr(message, ?) > 0",
+            undef, $non_ascii_probe), 1, "$bot stores Alice's non-ASCII probe as the characters she sent");
+        $udbh->disconnect;
     }
+
+    open my $tfh, '<:encoding(UTF-8)', "$run_dir/transcript.log" or die "transcript.log: $!";
+    my $transcript = do { local $/; <$tfh> };
+    like($transcript, qr/FAKE-OLLAMA saw non-ASCII probe intact/, 'model input carries the non-ASCII probe intact');
+    unlike($transcript, qr/FAKE-OLLAMA saw non-ASCII probe as mojibake/, 'model input never carries the probe as mojibake');
 }
 
 done_testing;
