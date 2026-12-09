@@ -38,6 +38,7 @@ BEGIN {
 
 use Bot::MemoryStore;
 use Bot::OutputCleanup ();
+use Bot::IRCText qw(decode_irc_text);
 use Bot::Profiles qw(profile_for);
 use Bot::Runtime::Buffering qw(
   buffer_message
@@ -347,6 +348,7 @@ event _idle_check => sub {
 
 event irc_public => sub {
   my ( $self, $nickstr, $channels, $msg ) = @_[ OBJECT, ARG0, ARG1, ARG2 ];
+  $msg = decode_irc_text($msg);
   eval { Bot::Runtime::ConversationMemory::observe_public_message(
     self=>$self,nickstr=>$nickstr,channels=>$channels,msg=>$msg); 1 }
     or $self->info("Public-message observation failed: $@");
@@ -394,6 +396,7 @@ event irc_kick => sub {
 
 event irc_part => sub {
   my ( $self, $nickstr, $channel, $reason ) = @_[ OBJECT, ARG0, ARG1, ARG2 ];
+  $reason = decode_irc_text($reason);
   my ($nick) = split /!/, $nickstr;
   delete $self->_reminder_channels->{irc_fold($channel)}
     if irc_fold($nick) eq irc_fold($self->get_nickname);
@@ -407,6 +410,7 @@ event irc_part => sub {
 
 event irc_quit => sub {
   my ( $self, $nickstr, $reason ) = @_[ OBJECT, ARG0, ARG1 ];
+  $reason = decode_irc_text($reason);
   Bot::Runtime::PresenceEvents::handle_irc_quit(
     self    => $self,
     nickstr => $nickstr,
@@ -425,6 +429,7 @@ event _netsplit_report => sub {
 
 event irc_msg => sub {
   my ( $self, $nickstr, $recipients, $msg ) = @_[ OBJECT, ARG0, ARG1, ARG2 ];
+  $msg = decode_irc_text($msg);
   Bot::Runtime::PresenceEvents::handle_irc_msg(
     self    => $self,
     nickstr => $nickstr,
@@ -434,6 +439,7 @@ event irc_msg => sub {
 
 event irc_whois => sub {
   my ( $self, $info ) = @_[ OBJECT, ARG0 ];
+  $info->{real} = decode_irc_text($info->{real}) if ref $info eq 'HASH';
   Bot::Runtime::PresenceEvents::handle_irc_whois(
     self => $self,
     info => $info,

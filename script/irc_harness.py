@@ -36,6 +36,12 @@ ASTRID_NICK = "astrid_bot"
 ALICE_NICK = "Alice"
 BOT_NICKS = {BURT_NICK, TREB_NICK}
 
+# Non-ASCII probe: Ogham "ELLO BURTBOT" between feather marks (U+1680 space mark between the words),
+# an accented word and an emoji. IRC carries it as UTF-8 octets; the bots must decode it once.
+NON_ASCII_PROBE = "\u169b\u1693\u1682\u1682\u1691\u1680\u1681\u1692\u168f\u1688\u1681\u1691\u1688\u169c caf\u00e9 \U0001F600"
+# Sent and matched in the baseline scenario; one definition keeps the sender and the evaluator in step.
+BASELINE_BURT_PROMPT = f"{BURT_NICK}, give one practical debugging habit for flaky IRC bots. {NON_ASCII_PROBE}"
+
 HARNESS_MODE_DETERMINISTIC = "deterministic"
 HARNESS_MODE_REAL = "real"
 
@@ -356,7 +362,12 @@ class FakeOllama:
             if isinstance(m, dict) and m.get("role") in {"user", "system"} and m.get("content"):
                 last = str(m.get("content"))
                 break
-        text = self._reply_text(last, "\n".join(full_prompt))
+        joined = "\n".join(full_prompt)
+        if NON_ASCII_PROBE in joined:
+            self.transcript.append(f"[{ts()}] FAKE-OLLAMA saw non-ASCII probe intact")
+        elif "\u00e1\u009a" in joined or "caf\u00c3\u00a9" in joined:
+            self.transcript.append(f"[{ts()}] FAKE-OLLAMA saw non-ASCII probe as mojibake")
+        text = self._reply_text(last, joined)
         stream = bool(payload.get("stream", False))
         if stream:
             chunks = [
@@ -710,7 +721,7 @@ def evaluate(events: List[IRCEvent], channel: str, scenario: str = SCENARIO_BASE
         ]
     elif scenario == SCENARIO_BASELINE:
         split_cases = [
-            (BURT_NICK, TREB_NICK, f"{BURT_NICK}, give one practical debugging habit for flaky IRC bots."),
+            (BURT_NICK, TREB_NICK, BASELINE_BURT_PROMPT),
             (TREB_NICK, BURT_NICK, f"{TREB_NICK}, how would you triage a noisy regression transcript quickly?"),
         ]
     else:
@@ -1166,7 +1177,7 @@ async def main() -> int:
             await human.say(DEFAULT_CHANNEL, "time:")
         else:
             all_events.append(marker(f"addressed-human split prompt -> {BURT_NICK}"))
-            await human.say(DEFAULT_CHANNEL, f"{BURT_NICK}, give one practical debugging habit for flaky IRC bots.")
+            await human.say(DEFAULT_CHANNEL, BASELINE_BURT_PROMPT)
             await asyncio.sleep(7.0)
             all_events.append(marker(f"addressed-human split prompt -> {TREB_NICK}"))
             await human.say(DEFAULT_CHANNEL, f"{TREB_NICK}, how would you triage a noisy regression transcript quickly?")
