@@ -124,7 +124,7 @@ subtest 'part/quit handlers keep behavior and netsplit queueing' => sub {
     ),
     'part event handled',
   );
-  like($bot->{buffered}[0][2], qr/has left the channel: Ping timeout/, 'part reason is included');
+  like($bot->{buffered}[0][2], qr/has left the channel\. Their part message, quoted: "Ping timeout"/, 'part reason is included, quoted');
 
   ok(
     Bot::Runtime::PresenceEvents::handle_irc_quit(
@@ -160,7 +160,7 @@ subtest 'part/quit handlers keep behavior and netsplit queueing' => sub {
     ),
     'regular quit handled',
   );
-  like($bot->{buffered}[2][2], qr/has quit IRC: Client exited/, 'regular quit message buffered');
+  like($bot->{buffered}[2][2], qr/has quit IRC\. Their quit message, quoted: "Client exited"/, 'regular quit message buffered, quoted');
 };
 
 subtest 'pm and whois handlers buffer runtime presence messages' => sub {
