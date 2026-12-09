@@ -825,4 +825,59 @@ subtest '118/AC-13: a retry after a rate limit keeps the earlier attempt\'s tool
   like($lines[0] // '', qr/\| tools this turn: search_web\z/, 'naming the tool the first attempt called');
 };
 
+# #123: with the production cleanup, a reply is judged after its silence-marker
+# lines are stripped, so a real answer next to one is sent.
+{
+  package Local::RealCleanupRaidFlowBot;
+  our @ISA = ('Local::RaidFlowBot');
+  sub _clean_text_for_irc { my ($self, $text, $repairs) = @_; return Bot::OutputCleanup::clean_text_for_irc($text, $repairs) }
+  sub _is_non_substantive_output {
+    my ($self, $text) = @_;
+    push @{ $self->{classified} }, $text;    # what reached the non-substantive check
+    return Bot::OutputCleanup::is_non_substantive_output($text);
+  }
+}
+
+subtest '123/AC-3: an answer next to a marker line is sent' => sub {
+  require Bot::OutputCleanup;
+  my $pending = sub { { input => 'prompt', channel => '#ai',
+    messages => [{ nick => 'mateu', channel => '#ai', msg => 'what is it?', source_kind => 'conversation' }] } };
+  my $sent = sub {
+    my $bot = Local::RealCleanupRaidFlowBot->new(pending => $pending->(), replies => [shift]);
+    do_raid(self => $bot);
+    return [map { $_->{msg} } @{ $bot->{sent} }];
+  };
+  is_deeply($sent->("no output\nHere is the answer."), ['Here is the answer.'], 'no output, then an answer');
+  is_deeply($sent->("I'll stay quiet.\nHere is the answer."), ['Here is the answer.'], "I'll stay quiet, then an answer");
+  my $bot = Local::RealCleanupRaidFlowBot->new(pending => $pending->(), replies => ["I'll stay quiet.\n*sits quietly*"]);
+  do_raid(self => $bot);
+  is_deeply($bot->{sent}, [], 'narration next to a marker is still not sent');
+  is($bot->{classified}[0], '*sits quietly*', 'it reached the non-substantive check without the marker');
+  ok((grep { $_ eq 'Suppressing non-substantive output' } @{ $bot->{info} }), 'and was suppressed there');
+};
+
+# #123: in a warm conversation, narration (with or without a marker) is retried
+# through the non-substantive path; that retry passes the same guard as any answer.
+subtest '123/AC-7: a retry after non-substantive output passes the post-cleanup guard' => sub {
+  my $warm = sub { { input => 'prompt', channel => '#ai',
+    messages => [{ nick => 'mateu', channel => '#ai', msg => 'what is it?', source_kind => 'conversation', warm_human => 1 }] } };
+  # Like Burt's repeated-parenthetical guard: refuse a parenthetical equal to the last reply.
+  my $guard = sub { my ($bot, $channel, $answer) = @_; return ($answer =~ /^\(.*\)\z/s && $answer eq $bot->{last_response}) ? 1 : 0 };
+  my $run = sub {
+    my ($first, $retry) = @_;
+    my $bot = Local::RealCleanupRaidFlowBot->new(pending => $warm->(), replies => [$first, $retry]);
+    $bot->{last_response} = '(The cache is cold.)';
+    do_raid(self => $bot, post_cleanup_guard => $guard);
+    return $bot;
+  };
+  for my $first ("I'll stay quiet.\n*sits quietly*", '*sits quietly*') {
+    my $bot = $run->($first, '(The cache is cold.)');
+    (my $shown = $first) =~ s/\n/ \/ /g;
+    ok((grep { /Retrying non-substantive output/ } @{ $bot->{info} }), "retried: $shown");
+    is_deeply($bot->{sent}, [], 'a retry repeating the last reply is held back');
+  }
+  is_deeply([map { $_->{msg} } @{ $run->('*sits quietly*', '(The cache is warm now.)')->{sent} }], ['(The cache is warm now.)'],
+    'a retry the guard accepts still goes out');
+};
+
 done_testing;
