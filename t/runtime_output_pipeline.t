@@ -256,16 +256,17 @@ subtest '118/AC-9 (changed by #120): a no-output line with a garbled ellipsis is
 
 # #120: patterns are written with escapes, so they match decoded text.
 subtest '120/AC-1: a no-output line is handled the same whatever it ends with' => sub {
-  # The answers stay clear of the silence check's 200-character cutoff: the
-  # ending's own length counts toward it, as it does for '.' and '...' today.
+  # The no-output line is stripped before the silence check (#123), so its
+  # ending doesn't count toward the check's 200-character cutoff: 190 letters
+  # after it come out the same for every ending.
   my $long = 'Here is the answer: ' . ('the build is green and the deploy went out on time. ' x 4);
-  for my $answer ('Here is the answer.', 'Here is the answer, because the cache was cold.', $long) {
+  for my $answer ('Here is the answer.', 'Here is the answer, because the cache was cold.', $long, 'a' x 190) {
     my @outs = map { $repaired->($decoded->("no output$_\n$answer")) } ('', '.', '...', "\x{2026}", "\x{E2}\x{80}\x{A6}");
     is_deeply([ @outs[1 .. 4] ], [ ($outs[0]) x 4 ], 'same output for every ending: ' . substr($answer, 0, 32));
   }
   is($repaired->("no output\x{2026}\nHere is the answer, because the cache was cold."), 'IRC:Here is the answer, because the cache was cold.',
     'an answer the silence check keeps goes out without the line');
-  is($repaired->("no output\x{2026}\nHere is the answer."), 'IRC:', 'a short answer is dropped, as for the clean endings');
+  is($repaired->("no output\x{2026}\nHere is the answer."), 'IRC:Here is the answer.', 'a short answer goes out too (123/D-4)');
 };
 
 subtest '120/AC-10: discarded reasoning does not mark the answer as garbled' => sub {
@@ -289,6 +290,49 @@ subtest '120/AC-2: a trailing ellipsis counts like three dots' => sub {
 subtest '118/AC-5: clean_text_for_irc repairs too' => sub {
   is(Bot::OutputCleanup::clean_text_for_irc("It exists because $cucumber Cucumber"), "It exists because \x{1F952} Cucumber",
     'CPAN text gets the same repair');
+};
+
+# #123: a reply is judged as silence only after its marker lines are stripped,
+# so it comes out as if the model had sent the rest alone.
+subtest '123/AC-1, AC-2: marker lines are judged apart from the text beside them' => sub {
+  my @markers = (
+    'I stayed silent.', 'I am staying silent.', '(No response - staying silent)', 'no output', '(no message)',
+    '[No response needed - I chose silence]', "This doesn't require a response from me.", "We don't banter unprompted.",
+    "I'll continue lurking quietly.", "I'll stay quiet.", 'Not my moment to jump in.', '(I respected her choice.)',
+    '(still respecting it)', '*system* Burt is staying silent', '*system* still just observing',
+  );
+  # Each reply with what it gives alone, through the production normalizer.
+  my @replies = (
+    ['Here is the answer.' => 'Here is the answer.'],
+    ['Here is the answer, because the cache was cold.' => 'Here is the answer, because the cache was cold.'],
+    ['Just listening.' => ''],
+    ['ok.' => 'ok.'],
+    ["Line one.\nLine two." => "Line one.\nLine two."],
+  );
+  my $clean = sub { clean_ai_output(self => RealNormalizerBot->new, text => $_[0]) };
+  is_deeply([map { $clean->($_->[0]) } @replies], [map { $_->[1] } @replies], 'what each reply gives on its own');
+  is_deeply([grep { length $clean->($_) } @markers], [], 'AC-2: every marker alone comes out empty');
+  my @differs;
+  for my $marker (@markers) {
+    for my $pair (@replies) {
+      my ($reply, $alone) = @{$pair};
+      push @differs, "$marker | $reply" if $clean->("$marker\n$reply") ne $alone;
+      push @differs, "$reply | $marker" if $clean->("$reply\n$marker") ne $alone;
+    }
+  }
+  is_deeply(\@differs, [], 'AC-1: a marker before or after a reply changes nothing (' . @markers * @replies * 2 . ' pairs)');
+};
+
+subtest '123/AC-6: a Reason: line beside a marker goes with the marker' => sub {
+  my $clean = sub { clean_ai_output(self => RealNormalizerBot->new, text => $_[0]) };
+  is($clean->("no output\nreason: I was not addressed."), '', 'a leaked reason after no output');
+  is($clean->("(no message)\nreason: I was not addressed."), '', 'after a marker without silence words');
+  is($clean->("I'll stay quiet.\nReason: just housemates chatting."), '', 'a reason without any keyword');
+  is($clean->("Here is the answer.\nReason: not addressed.\nI'll stay quiet."), 'Here is the answer.', 'the answer goes out without the reason');
+  is($clean->("Reason: The cache is cold.\nI'll stay quiet."), '', 'a reason before the marker');
+  is($clean->('Reason: The cache is cold.'), 'Reason: The cache is cold.', 'without a marker, a Reason: line is judged as before');
+  is($clean->("Here is the answer.\nReason\n: the cache is cold.\n(no message)"), "Here is the answer.\nReason\n: the cache is cold.",
+    'only a line that itself starts with Reason: is removed');
 };
 
 done_testing;

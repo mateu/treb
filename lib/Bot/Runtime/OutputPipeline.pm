@@ -47,10 +47,7 @@ sub clean_ai_output {
   $text =~ s/^\s*System\s*\(untrusted\)\s*:\s*[^\n]*\n?//img;
   $text =~ s/^\s*system\s*:\s*System\s*\(untrusted\)\s*:[^\n]*(?:<\/system>)?\s*\n?//img;
   $text =~ s/^\s*system\s*:\s*(?:Stop further tool use until new messages arrive\.|You see messages from burt_bot in \#mateu-test\. Do not reply to this system message\.|You will now receive messages\. Stay quiet unless directly addressed\.)\s*\n?//img;
-  my $normalized_silence = normalize_silence_intent_text($text);
-  if (length($normalized_silence) && is_silence_intent_output($normalized_silence)) {
-    $text = '';
-  }
+  my $before_markers = $text;
   $text =~ s/^\s*I stayed silent\b[^\n]*\n?//img;
   $text =~ s/^\s*I am staying silent\b[^\n]*\n?//img;
   $text =~ s/^\s*\((?:No|Empty) response(?: needed)?\s*[-:]\s*(?:staying silent\.?|silent)\)\s*\n?//img;
@@ -65,6 +62,17 @@ sub clean_ai_output {
   $text =~ s/^\s*\(still respecting it\)\s*\n?//img;
   $text =~ s/^\s*\*system\*\s*[^\n]*staying silent[^\n]*\n?//img;
   $text =~ s/^\s*\*system\*\s*[^\n]*still just observing[^\n]*\n?//img;
+  # A line starting with "Reason:" beside a marker line is the reason for that
+  # silence (stay_silent's argument printed as text), so it goes with the
+  # markers instead of out to IRC.
+  $text =~ s/^[ \t]*reason[ \t]*:[^\n]*\n?//img if $text ne $before_markers;
+  # Judge the reply as silence only once the marker lines above are gone, so
+  # what remains is treated as if the model had sent it alone: a real answer
+  # next to a marker goes out, silence or narration next to one doesn't.
+  my $normalized_silence = normalize_silence_intent_text($text);
+  if (length($normalized_silence) && is_silence_intent_output($normalized_silence)) {
+    $text = '';
+  }
   $text =~ s/^\s+//;
   # Trailing ASCII whitespace only (/a): a garbled character hidden behind HTML
   # entities can end in U+00A0 or U+0085, which \s also matches in decoded text,

@@ -373,6 +373,14 @@ sub do_raid {
         if ($retry =~ /\S/ && !$self->_is_non_substantive_output($retry)) {
           $answer = $retry;
           $raw_answer = $retry_raw;
+          # The guard above checked the answer this retry replaces; check the
+          # retry too, as an empty-output retry is checked before it is sent.
+          if ($post_cleanup_guard && $post_cleanup_guard->($self, $channel, $answer)) {
+            Bot::Runtime::Workbench::task_notice($self,$pending,'Coding task report suppressed. ' .
+              Bot::Runtime::Workbench::finish_task($self,$pending,'no_report'), 1);
+            $self->_processing(0);
+            return;
+          }
         }
       }
     }
