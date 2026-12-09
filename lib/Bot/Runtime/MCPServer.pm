@@ -3,6 +3,7 @@ package Bot::Runtime::MCPServer;
 use strict;
 use Bot::Runtime::ConversationMemory ();
 use Bot::Runtime::Reminders ();
+use Bot::Runtime::UnicodeLookup ();
 use Bot::Runtime::Workbench ();
 use warnings;
 
@@ -285,6 +286,31 @@ sub _tool_specs {
         my $line = 'Current time in ' . $zone . ': ' . $self->_time_text_for_zone($zone) . '.';
         _log_tool_call(self => $self, message => "MCP time_in called for $zone => $line");
         return $tool->text_result($line);
+      },
+    },
+    {
+      name         => 'unicode_lookup',
+      description  => 'Exact Unicode facts from the Unicode tables. Use this instead of recalling code points, character names, scripts or blocks: '
+        . 'whenever someone sends unusual characters (runes, Ogham, other scripts, symbols, emoji) or code points like U+169B, call it before you name, count, transliterate or explain them. '
+        . 'Give exactly one of text (the characters), codepoints (U+XXXX or 0xXXXX, comma or space separated) or name (an exact Unicode character name). '
+        . 'Returns one line per character with its code point, official name, script, block and category; at most 64 per call.',
+      input_schema => {
+        type       => 'object',
+        properties => {
+          text       => { type => 'string', description => 'Characters to identify, up to 64' },
+          codepoints => { type => 'string', description => 'Code points like "U+169B, U+1693" or "0x1F600", up to 64' },
+          name       => { type => 'string', description => 'Exact Unicode character name, for example OGHAM LETTER UATH' },
+        },
+      },
+      code => sub {
+        my ($tool, $tool_args) = @_;
+        $tool_args = {} unless ref $tool_args eq 'HASH';
+        my %lookup_args = map { ($_ => $tool_args->{$_}) } qw(text codepoints name);
+        my $result = Bot::Runtime::UnicodeLookup::lookup(%lookup_args);
+        my @modes = Bot::Runtime::UnicodeLookup::given_modes(%lookup_args);
+        my $lines = () = $result =~ /^U\+/mg;
+        _log_tool_call(self => $self, message => 'MCP unicode_lookup called (' . join(',', @modes) . ") => $lines line(s)");
+        return $tool->text_result($result);
       },
     },
     {

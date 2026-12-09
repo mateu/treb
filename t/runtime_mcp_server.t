@@ -116,7 +116,7 @@ is($server->{name}, 'unit-tools', 'server name set from argument');
 my %tools = map { ($_->{name} => $_) } @{ $server->{tools} || [] };
 for my $name (qw(
     stay_silent set_alarm list_alarms cancel_alarm cpan_module summarize_url search_web fuseki_sparql_query current_time time_in
-    recall_history save_note recall_notes update_note delete_note send_private_message whois
+    unicode_lookup recall_history save_note recall_notes update_note delete_note send_private_message whois
 )) {
     ok($tools{$name}, "$name tool registered");
 }
