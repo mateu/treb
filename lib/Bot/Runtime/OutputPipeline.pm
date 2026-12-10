@@ -24,11 +24,21 @@ sub clean_ai_output {
   # A tool-name line may also have the * of "*stay_silent*" after the nick.
   my $tool_lead = length $nick_re ? qr/(?:(?:$nick_re)[ \t]*[:,][ \t]*(?:\*[ \t]*)?)?/i : qr//;
   my $before_strip = $text;
-  $text =~ s/<think\b[^>]*>.*?<\/think>\s*//gsi;
-  $text =~ s/<thinking\b[^>]*>.*?<\/thinking>\s*//gsi;
+  # Reasoning blocks. One at the start of a line, or right after an address
+  # ("mateu: <think>...</think>"), goes with all the whitespace after it, so
+  # the address and the answer stay on one line. One after other text on its
+  # line goes with the spaces, tabs and U+00A0 after it only, so the next line
+  # isn't joined onto that text.
+  my $strip_blocks = sub {
+    my ($tags) = @_;
+    my $block = qr/<($tags)\b[^>]*>.*?<\/\g{-1}>/si;
+    1 while $text =~ s/^([^\S\n]*(?:[^\s:,]+[:,]\h*)*)$block\s*/$1/m;
+    $text =~ s/$block\h*//g;
+  };
+  $strip_blocks->('think|thinking');
   $text =~ s/^\s*(?:Thought|Reasoning|Chain[ -]?of[ -]?Thought|Internal Reasoning)\s*:\s*.*?(?=^\S|\z)//gims;
   # Some models print the stay_silent tool's `reason` argument as plain text instead of calling the tool.
-  $text =~ s/<reason\b[^>]*>.*?<\/reason>\s*//gsi;
+  $strip_blocks->('reason');
   $text =~ s/<reason\b[^>]*>.*\z//gsi;
   if ($text =~ /<\/reason>/i
       || ($text =~ /\A\s*reason\s*:/i && length($text) < 400
