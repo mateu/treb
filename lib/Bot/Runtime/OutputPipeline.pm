@@ -56,7 +56,8 @@ sub clean_ai_output {
   (my $short_nick = $own_nick) =~ s/(?:_bot|_agent)\z//i;
   my $nick_re = join '|', map { quotemeta } grep { length } ($own_nick, $short_nick);
   my $nick_lead = length $nick_re ? qr/(?:(?:$nick_re)[ \t]*[:,][ \t]*)?/i : qr//;
-  my $lead = qr/^\s*$nick_lead(?:(?:status|success|result)[ \t]*:[ \t]*)?/im;
+  my $label = qr/(?:(?:status|success|result)[ \t]*:[ \t]*)?/i;
+  my $lead = qr/^\s*$nick_lead$label/im;
   my $before_markers = $text;
   $text =~ s/${lead}I stayed silent\b[^\n]*\n?//img;
   $text =~ s/${lead}I am staying silent\b[^\n]*\n?//img;
@@ -82,8 +83,9 @@ sub clean_ai_output {
   $text =~ s/${lead}(?:success[ \t]*Bot chose silence\.?[ \t]*<\/success>|Bot chose silence\.?(?:[ \t]*<\/success>)?)[ \t]*\r?(?:\n|\z)//img;
   # A line starting with "Reason:" beside a marker line is the reason for that
   # silence (stay_silent's argument printed as text), so it goes with the
-  # markers instead of out to IRC.
-  $text =~ s/^[ \t]*reason[ \t]*:[^\n]*\n?//img if $text ne $before_markers;
+  # markers instead of out to IRC. It may carry the same nick and label as a
+  # marker line; whitespace stays on its line.
+  $text =~ s/^[ \t]*$nick_lead${label}reason[ \t]*:[^\n]*\n?//img if $text ne $before_markers;
   # Judge the reply as silence only once the marker lines above are gone, so
   # what remains is treated as if the model had sent it alone: a real answer
   # next to a marker goes out, silence or narration next to one doesn't.
