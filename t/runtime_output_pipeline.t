@@ -478,8 +478,7 @@ subtest '132/AC-2: other lines give what they gave before' => sub {
     ["mateu: $reason\nno output\n$answer" => "mateu: $reason\n$answer"],
     ["no output\nerror: $reason\n$answer" => "error: $reason\n$answer"],
     ["Reason: just housemates chatting.\nI'll stay quiet.\n$answer" => ''],
-    ["stay_silent\nburt_bot: $reason\n$answer" => "$reason\n$answer"],
-    ["stay_silent\n$reason\n$answer" => "$reason\n$answer"],
+    # The two stay_silent cases moved to 137/AC-1: #137 counts that line as a marker.
     # The unprefixed forms.
     ['status: (still respecting it) Reason: the cache was cold.' => ''],
     ["no output\n$reason <think>x</think>\n$answer" => ''],
@@ -492,6 +491,96 @@ subtest '132/AC-2: other lines give what they gave before' => sub {
     ["burt_bot:\nno output\n$answer" => $answer],
     ['status: (still respecting it) was the literal note.' => 'was the literal note.'],
     ["result: (still respecting it) $answer" => $answer],
+  );
+  for my $case (@pinned) {
+    my ($input, $expected) = @{$case};
+    is($nicked->($input), $expected, 'unchanged: ' . $show->($input));
+  }
+};
+
+# #137: a printed stay_silent tool line counts as a silence marker for the
+# Reason: removal, and a tool-name line may start with the bot's own nick.
+# Inputs and outputs below were measured on main and the change.
+subtest '137/AC-1: a reason beside a printed stay_silent line goes, and so does an own-nick tool line' => sub {
+  my @changed = (
+    ["stay_silent\n$reason\n$answer" => $answer],
+    ["stay_silent\nburt_bot: $reason\n$answer" => $answer],
+    ["stay_silent\nstatus: $reason\n$answer" => $answer],
+    ["stay_silent\n$reason" => ''],
+    ["stay_silent\n$reason\n(The cache is cold.)" => '(The cache is cold.)'],
+    ["burt_bot: stay_silent\n$answer" => $answer],
+    ["burt_bot: save_note x\n$answer" => $answer],
+    # Other spellings of the tool line, and shapes around it.
+    [qq{stay_silent(reason="not addressed")\n$reason\n$answer} => $answer],
+    [qq{stay_silent: {"reason": "not addressed"}\nReason: The cache is cold.\n$answer} => $answer],
+    ["*stay_silent*\n$reason\n$answer" => $answer],
+    ["  stay_silent\n$reason\n$answer" => $answer],
+    ["stay_silent\n\n$reason\n$answer" => $answer],
+    ["stay_silent\r\n$reason\r\n$answer" => $answer],
+    ["stay_silent\x{A0}\n$reason\n$answer" => $answer],
+    ["stay_silent\nReason: not addressed\x{E2}\x{80}\x{A6}\n$answer" => $answer],
+    ["Reason: The cache is cold.\nstay_silent\n$answer" => $answer],
+    ["$answer\nstay_silent\n$reason" => $answer],
+    ["stay_silent\n<burt_bot>\n$reason\n$answer" => $answer],
+    ["stay_silent\nburt_bot:\n$reason\n$answer" => "burt_bot:\n$answer"],
+    ["<think>x</think>stay_silent\n$reason\n$answer" => $answer],
+    ["stay_silent\nReason: just housemates chatting.\n$answer" => $answer],
+    # A genuine Reason: line goes too, as beside a marker (accepted trade-off).
+    ['stay_silent' . "\nReason: the lock is taken before the fork, so the child inherits it." => ''],
+    ["stay_silent\n$answer\nReason: the lock is taken before the fork." => $answer],
+    # The own nick, its alias and a <nick> tag before a tool name.
+    ["Burt, stay_silent\n$reason\n$answer" => $answer],
+    ["BURT_BOT: stay_silent\n$answer" => $answer],
+    ["<burt_bot> stay_silent\n$reason\n$answer" => $answer],
+    ["*burt_bot: stay_silent*\n$reason\n$answer" => $answer],
+    ["burt_bot: *stay_silent*\n$reason\n$answer" => $answer],
+    ["burt_bot: *save_note x*\n$answer" => $answer],
+    ["burt_bot: * stay_silent *\n$reason\n$answer" => $answer],
+    # The nick's * may follow an indent; without a nick, main's * must come first.
+    ["  burt_bot: *save_note x\n$answer" => $answer],
+    ["burt_bot: stay_silent\r\n$reason\r\n$answer" => $answer],
+    ["burt_bot: stay_silent quietly is what I do\n$answer" => $answer],
+    ["burt_bot: whois mateu\n$answer" => $answer],
+    # Neighbouring steps (accepted trade-offs): the markup step joins a tag line
+    # with the next line; until #136 a reasoning block joins the next line.
+    ["<burt_bot>\nstay_silent\n$reason\n$answer" => $answer],
+    ["<burt_bot>\nsave_note x\n$answer" => $answer],
+    ["burt_bot: stay_silent <think>x</think>\n$answer" => ''],
+    ["stay_silent\n$reason <think>x</think>\n$answer" => ''],
+  );
+  for my $case (@changed) {
+    my ($input, $expected) = @{$case};
+    is($nicked->($input), $expected, 'stripped: ' . $show->($input));
+  }
+};
+
+subtest '137/AC-2: other tool lines and shapes give what they gave before' => sub {
+  my @pinned = (
+    ["stay_silent\n$answer" => $answer],
+    ["stay_silent\nI'll stay quiet." => ''],
+    ['stay_silent reason: not addressed' => ''],
+    ["stay_silent\nno output\n$answer" => $answer],
+    ["<stay_silent>\n$reason\n$answer" => $answer],
+    ["stay_silent <think>x</think>\n$reason\n$answer" => $answer],
+    # Other tool names don't count as markers; a label or another nick isn't a lead.
+    ["save_note x\n$reason\n$answer" => "$reason\n$answer"],
+    ["recall_notes\nReason: The cache is cold.\n$answer" => "Reason: The cache is cold.\n$answer"],
+    ["status: stay_silent\n$reason\n$answer" => "status: stay_silent\n$reason\n$answer"],
+    ["mateu: stay_silent\nReason: The cache is cold.\n$answer" => "mateu: stay_silent\nReason: The cache is cold.\n$answer"],
+    ["stay_silentness\nReason: The cache is cold.\n$answer" => "stay_silentness\nReason: The cache is cold.\n$answer"],
+    # U+00A0 after the nick keeps main's behaviour, as for a marker line (#129).
+    ["burt_bot:\x{A0}stay_silent\n$reason\n$answer" => "burt_bot: stay_silent\n$reason\n$answer"],
+    # A tool line that also holds a marker phrase is stripped as a tool line, which
+    # isn't a marker, so the reason stays, as on main without the nick.
+    ["burt_bot: save_note this doesn't require a response from me.\n$reason\n$answer" => "$reason\n$answer"],
+    ["save_note this doesn't require a response from me.\n$reason\n$answer" => "$reason\n$answer"],
+    # A reason indented with U+00A0 isn't removed, as beside a marker.
+    ["stay_silent\n\x{A0}$reason\n$answer" => "$reason\n$answer"],
+    ["  *save_note x\n$answer" => "*save_note x\n$answer"],
+    # The removal stays line-bounded; no tool line, no removal.
+    ["stay_silent\nReason\n: not addressed.\n$answer" => "Reason\n: not addressed.\n$answer"],
+    ["Reason: The cache is cold.\n$answer" => "Reason: The cache is cold.\n$answer"],
+    ["$answer\nReason: The cache is cold." => "$answer\nReason: The cache is cold."],
   );
   for my $case (@pinned) {
     my ($input, $expected) = @{$case};

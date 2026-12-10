@@ -969,4 +969,42 @@ subtest '132/AC-3: own-nick reasons through do_raid' => sub {
   }
 };
 
+subtest '137/AC-3: a reason beside a printed stay_silent line through do_raid' => sub {
+  my $answer = 'Here is the answer.';
+  my $reason = 'Reason: not addressed.';
+  my $from_human = sub { my %extra = @_; { input => 'prompt', channel => '#ai',
+    messages => [{ nick => 'mateu', channel => '#ai', msg => 'what is it?', source_kind => 'conversation', %extra }] } };
+  my $burt = sub {
+    my ($reply, %args) = @_;
+    my $bot = Local::NickedCleanupRaidFlowBot->new(pending => $from_human->(%{ $args{msg} || {} }), replies => [$reply, 'Retry answer.']);
+    do_raid(self => $bot, $args{guard} ? (post_cleanup_guard => $args{guard}) : ());
+    return [map { $_->{msg} } @{ $bot->{sent} }];
+  };
+  is_deeply($burt->("stay_silent\n$reason\n$answer"), [$answer], 'Burt: only the answer is sent');
+
+  my $treb = sub {
+    my ($reply) = @_;
+    my $bot = Local::NickedCleanupRaidFlowBot->new(
+      pending => { input => 'prompt', channel => '#ai',
+        messages => [{ nick => 'burt_bot', channel => '#ai', msg => 'ping', source_kind => 'bert_conversation' }] },
+      replies => [$reply],
+    );
+    $bot->{nick} = 'treb_bot';
+    do_raid(self => $bot, allow_bert_non_substantive => 1);
+    return [map { $_->{msg} } @{ $bot->{sent} }];
+  };
+  is_deeply($treb->("treb_bot: stay_silent\n$reason\n$answer"), [$answer], "treb_bot: its own nick's tool line and the reason go");
+  is_deeply($treb->("burt_bot: stay_silent\n$reason\n$answer"), ["burt_bot: stay_silent\n$reason\n$answer"], "treb_bot: another bot's nick is kept");
+
+  # Burt's guard (stand-in): refuse a parenthetical repeating his last reply.
+  for my $warm (0, 1) {
+    my @checked;
+    my $guard = sub { my (undef, undef, $text) = @_; push @checked, $text; return $text eq '(The cache is cold.)' ? 1 : 0 };
+    my $sent = $burt->("stay_silent\n$reason\n(The cache is cold.)", guard => $guard, msg => { warm_human => $warm });
+    my $lane = $warm ? 'warm' : 'ordinary';
+    is_deeply($sent, [], "$lane lane: a repeated parenthetical after a stay_silent reason is not sent");
+    is_deeply(\@checked, ['(The cache is cold.)'], "$lane lane: because the guard refused it");
+  }
+};
+
 done_testing;
