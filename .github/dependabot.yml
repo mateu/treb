@@ -1,0 +1,16 @@
+# The workflow pins each action to a commit. Dependabot keeps those pins moving:
+# one grouped pull request a month, and only for releases at least a week old.
+# Perl dependencies (cpanfile) are not an ecosystem Dependabot supports.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns:
+          - "*"
+    open-pull-requests-limit: 2
