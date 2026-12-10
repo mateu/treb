@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 import json
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -57,6 +58,38 @@ class OpsScriptTests(unittest.TestCase):
     def test_bot_only_tool_compiles(self):
         compile((OPS / 'deploy-burt-bot-release.py').read_text(), 'deploy-burt-bot-release.py', 'exec')
 
+    def test_bot_only_tool_lets_only_workbench_unit_tests_through(self):
+        blocking = load('deploy-burt-bot-release.py').blocking_workbench_paths
+        self.assertEqual(blocking(['script/workbench/test_ops_scripts.py']), [])
+        refused = ['script/workbench/broker.py', 'script/workbench/research/test_x.py',
+                   'script/workbench/workbench_test_support.py', 'script/workbench/model-smoke.pl',
+                   'script/workbench/test_ops_scripts.py.orig', 'script/workbench/test_dir/x.py',
+                   'script/workbench']
+        self.assertEqual(blocking(['script/workbench/test_broker.py'] + refused), refused)
+
+
+    def test_bot_only_tool_sees_renamed_and_oddly_named_workbench_files(self):
+        tool = load('deploy-burt-bot-release.py')
+        repo = Path(self.tmp.name) / 'repo'
+        wb = repo / 'script/workbench'
+        wb.mkdir(parents=True)
+        git = lambda *a: subprocess.run(['git', '-C', str(repo), *a], check=True, capture_output=True)
+        git('init', '-q')
+        git('config', 'user.email', 't@example.test')
+        git('config', 'user.name', 't')
+        (wb / 'model-smoke.pl').write_text('print "smoke";\n' * 20)
+        git('add', '-A')
+        git('commit', '-qm', 'one')
+        old = git('rev-parse', 'HEAD').stdout.decode().strip()
+        git('mv', 'script/workbench/model-smoke.pl', 'script/workbench/test_smoke.py')
+        (wb / 'odd\tname.pl').write_text('1;\n')
+        (wb / 'test_trailing.py ').write_text('pass\n')
+        git('add', '-A')
+        git('commit', '-qm', 'two')
+        new = git('rev-parse', 'HEAD').stdout.decode().strip()
+        self.assertEqual(sorted(tool.blocking_workbench_paths(tool.workbench_changes(repo, old, new))),
+                         ['script/workbench/model-smoke.pl', 'script/workbench/odd\tname.pl',
+                          'script/workbench/test_trailing.py '])
 
 if __name__ == '__main__':
     unittest.main()

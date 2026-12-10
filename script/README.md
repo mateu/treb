@@ -30,7 +30,7 @@ These run on the host that runs Burt and assume its layout: releases, backups an
 `~/.local/share/burt-workbench`, and this repository at `~/dev/treb`. This directory is the
 source; the host runs installed copies, so copy a changed file to the host after it merges.
 - `ops/deploy.py <sha>` — full rollout of a merged commit: stages a release, backs up, installs the broker modules, restarts the broker and the bot, health-checks, and rolls back by itself on failure. Installed as `~/.local/share/burt-irc/deploy.py`. It does not install `github.py`; copy that by hand when it changed.
-- `ops/deploy-burt-bot-release.py --sha <sha>` — bot-only release for changes outside `script/workbench/`; restarts only the bot.
+- `ops/deploy-burt-bot-release.py --sha <sha>` — bot-only release for changes outside `script/workbench/` (its top-level `test_*.py` unit tests excepted); restarts only the bot.
 - `ops/renew-policy.py <audited-policy.json>` — replaces the verification policy, keeps the old one in `history/`, restarts both services, and records the new policy hash in the ledger, which `deploy.py` compares before it records a rollout. Installed as `~/.local/share/burt-irc/renew-policy.py`.
 
 ## Unicode data
