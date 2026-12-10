@@ -63,4 +63,6 @@ if ($rc == 0 && $run_dir) {
     unlike($transcript, qr/FAKE-OLLAMA saw non-ASCII probe as mojibake/, 'model input never carries the probe as mojibake');
 }
 
+ok(0, 'forced failure: exercising the artifact upload step, not for merge');
+
 done_testing;
