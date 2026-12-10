@@ -23,6 +23,8 @@ sub clean_ai_output {
   my $label = qr/(?:(?:status|success|result)[ \t]*:[ \t]*)?/i;
   # A tool-name line may also have the * of "*stay_silent*" after the nick.
   my $tool_lead = length $nick_re ? qr/(?:(?:$nick_re)[ \t]*[:,][ \t]*(?:\*[ \t]*)?)?/i : qr//;
+  # Words that mark a leaked stay_silent reason (its argument printed as text).
+  my $reason_words = qr/not addressed|bot-to-bot|not a human|no human|no question|stay(?:ing)? (?:silent|quiet)|banter|not my (?:moment|place)|noise/i;
   my $before_strip = $text;
   # Reasoning blocks. One at the start of a line, or right after an address
   # ("mateu: <think>...</think>"), goes with all the whitespace after it, so
@@ -42,9 +44,18 @@ sub clean_ai_output {
   $text =~ s/<reason\b[^>]*>.*\z//gsi;
   if ($text =~ /<\/reason>/i
       || ($text =~ /\A\s*reason\s*:/i && length($text) < 400
-          && $text =~ /not addressed|bot-to-bot|not a human|no human|no question|stay(?:ing)? (?:silent|quiet)|banter|not my (?:moment|place)|noise/i)) {
+          && $text =~ $reason_words)) {
     $text = '';
   }
+  # The same reply behind the bot's own nick, a <nick> tag or a tool-result
+  # label (also as a <success>-style tag) is judged here as it would be without
+  # that lead, on the same text and length, but dropped only below, once it's
+  # clear no marker line is beside it.
+  my $nick_tag = length $nick_re ? qr/<\s*\@?\s*(?:$nick_re)\s*>:?\s*/i : qr/(?!)/;
+  my $nick_word = length $nick_re ? qr/(?:$nick_re)[ \t]*[:,][ \t]*/i : qr/(?!)/;
+  my $label_lead = qr/(?:(?:status|success|result)[ \t]*:[ \t]*|<\s*(?:status|success|result)\s*>\s*)/i;
+  my $lead_reason = $text =~ /\A\s*((?:$nick_word|$nick_tag)$label_lead?|$label_lead)reason\s*:/i
+      && length($text) - length($1) < 400 && $text =~ $reason_words;
   $self->_log_cleanup_change($prefix . 'strip_reasoning', $before_strip, $text);
 
   # Every model reply passes here. Garbled characters are repaired once the
@@ -104,6 +115,10 @@ sub clean_ai_output {
   # marker line; whitespace stays on its line. A printed stay_silent line
   # counts as a marker here.
   $text =~ s/^[ \t]*$nick_lead${label}reason[ \t]*:[^\n]*\n?//img if $text ne $before_markers || $silence_tool_line;
+  # A reply flagged above as a leaked reason behind a lead goes, unless a marker
+  # was stripped or the Reason: removal already took the reason line (beside a
+  # marker or a stay_silent line, #132, #137): then the answer goes out.
+  $text = '' if $lead_reason && $text eq $before_markers;
   # Judge the reply as silence only once the marker lines above are gone, so
   # what remains is treated as if the model had sent it alone: a real answer
   # next to a marker goes out, silence or narration next to one doesn't.

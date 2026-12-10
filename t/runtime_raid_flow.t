@@ -1026,4 +1026,33 @@ subtest '136/AC-3: an answer after a reasoning block through do_raid' => sub {
   }
 };
 
+subtest '138/AC-3: a leaked reason behind the own nick, with no marker, through do_raid' => sub {
+  my $answer = 'Here is the answer.';
+  my $reason = 'Reason: not addressed.';
+  my $from_human = sub { my %extra = @_; { input => 'prompt', channel => '#ai',
+    messages => [{ nick => 'mateu', channel => '#ai', msg => 'what is it?', source_kind => 'conversation', %extra }] } };
+  my $burt = sub {
+    my ($reply, %args) = @_;
+    my $bot = Local::NickedCleanupRaidFlowBot->new(pending => $from_human->(%{ $args{msg} || {} }), replies => [$reply, 'Retry answer.']);
+    do_raid(self => $bot);
+    return [map { $_->{msg} } @{ $bot->{sent} }];
+  };
+  is_deeply($burt->("burt_bot: $reason\n$answer"), [], 'Burt: nothing is sent');
+  is_deeply($burt->("burt_bot: $reason\n$answer", msg => { warm_human => 1 }), ['Retry answer.'], 'warm lane: the empty-output retry answers');
+
+  my $treb = sub {
+    my ($reply) = @_;
+    my $bot = Local::NickedCleanupRaidFlowBot->new(
+      pending => { input => 'prompt', channel => '#ai',
+        messages => [{ nick => 'burt_bot', channel => '#ai', msg => 'ping', source_kind => 'bert_conversation' }] },
+      replies => [$reply],
+    );
+    $bot->{nick} = 'treb_bot';
+    do_raid(self => $bot, allow_bert_non_substantive => 1);
+    return [map { $_->{msg} } @{ $bot->{sent} }];
+  };
+  is_deeply($treb->("treb_bot: $reason\n$answer"), [], "treb_bot: its own nick's reason drops the reply");
+  is_deeply($treb->("burt_bot: $reason\n$answer"), ["burt_bot: $reason\n$answer"], "treb_bot: another bot's nick is kept");
+};
+
 done_testing;
