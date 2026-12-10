@@ -47,21 +47,39 @@ sub clean_ai_output {
   $text =~ s/^\s*System\s*\(untrusted\)\s*:\s*[^\n]*\n?//img;
   $text =~ s/^\s*system\s*:\s*System\s*\(untrusted\)\s*:[^\n]*(?:<\/system>)?\s*\n?//img;
   $text =~ s/^\s*system\s*:\s*(?:Stop further tool use until new messages arrive\.|You see messages from burt_bot in \#mateu-test\. Do not reply to this system message\.|You will now receive messages\. Stay quiet unless directly addressed\.)\s*\n?//img;
+  # Silence-marker lines. Each may start with the bot's own nick ("burt_bot:
+  # no output") or a tool-result label ("status: no output"), either of which
+  # goes with the marker. Whitespace after a marker stays on its line, so an
+  # indented repeat is still at a line start for the next match, and CRLF ends
+  # a line.
+  my $own_nick = $self->can('get_nickname') ? ($self->get_nickname // '') : '';
+  (my $short_nick = $own_nick) =~ s/(?:_bot|_agent)\z//i;
+  my $nick_re = join '|', map { quotemeta } grep { length } ($own_nick, $short_nick);
+  my $nick_lead = length $nick_re ? qr/(?:(?:$nick_re)[ \t]*[:,][ \t]*)?/i : qr//;
+  my $lead = qr/^\s*$nick_lead(?:(?:status|success|result)[ \t]*:[ \t]*)?/im;
   my $before_markers = $text;
-  $text =~ s/^\s*I stayed silent\b[^\n]*\n?//img;
-  $text =~ s/^\s*I am staying silent\b[^\n]*\n?//img;
-  $text =~ s/^\s*\((?:No|Empty) response(?: needed)?\s*[-:]\s*(?:staying silent\.?|silent)\)\s*\n?//img;
-  $text =~ s/^\s*\(?\s*no (?:output|message)\s*\)?[.!?\x{2026} ]*(?:\n|\z)//img;
-  $text =~ s/^\s*\[No response needed\s*-\s*I chose silence\]\s*\n?//img;
-  $text =~ s/^\s*[^\n]*doesn't require a response from me\.[^\n]*\n?//img;
-  $text =~ s/^\s*[^\n]*we don't banter unprompted\.[^\n]*\n?//img;
-  $text =~ s/^\s*[^\n]*I'll continue lurking quietly\.?\s*\n?//img;
-  $text =~ s/^\s*I'll stay quiet[^\n]*\n?//img;
-  $text =~ s/^\s*[^\n]*Not my moment to jump in\.?\s*\n?//img;
-  $text =~ s/^\s*\(I respected her choice\.\)\s*\n?//img;
-  $text =~ s/^\s*\(still respecting it\)\s*\n?//img;
-  $text =~ s/^\s*\*system\*\s*[^\n]*staying silent[^\n]*\n?//img;
-  $text =~ s/^\s*\*system\*\s*[^\n]*still just observing[^\n]*\n?//img;
+  $text =~ s/${lead}I stayed silent\b[^\n]*\n?//img;
+  $text =~ s/${lead}I am staying silent\b[^\n]*\n?//img;
+  $text =~ s/${lead}\((?:No|Empty) response(?: needed)?\s*[-:]\s*(?:staying silent\.?|silent)\)[ \t]*\r?\n?//img;
+  $text =~ s/${lead}\(?\s*no (?:output|message)\s*\)?[.!?\x{2026}\h]*\r?(?:\n|\z)//img;
+  $text =~ s/${lead}\[No response needed\s*-\s*I chose silence\][ \t]*\r?\n?//img;
+  $text =~ s/${lead}[^\n]*doesn't require a response from me\.[^\n]*\n?//img;
+  $text =~ s/${lead}[^\n]*we don't banter unprompted\.[^\n]*\n?//img;
+  $text =~ s/${lead}[^\n]*I'll continue lurking quietly\.?[ \t]*\r?\n?//img;
+  $text =~ s/${lead}I'll stay quiet[^\n]*\n?//img;
+  $text =~ s/${lead}[^\n]*Not my moment to jump in\.?[ \t]*\r?\n?//img;
+  $text =~ s/${lead}\(I respected her choice\.\)[ \t]*\r?\n?//img;
+  $text =~ s/${lead}\(still respecting it\)[ \t]*\r?\n?//img;
+  # A bare *system* line keeps main's \s*, so a *system* marker continued on
+  # the next line still matches; with a nick or label in front it stays on
+  # its own line, so the new prefixes never take a separate sentence along.
+  $text =~ s/(?:^\s*\*system\*\s*|${lead}\*system\*)[^\n]*staying silent[^\n]*\n?//img;
+  $text =~ s/(?:^\s*\*system\*\s*|${lead}\*system\*)[^\n]*still just observing[^\n]*\n?//img;
+  # The stay_silent result echoed as text. The markup step above turned a
+  # <success> tag into "success:" at the start of a line, which the lead's
+  # label takes, and into a bare "success" after an indent or a nick, which
+  # counts only with the closing tag that shows a tag was there.
+  $text =~ s/${lead}(?:success[ \t]*Bot chose silence\.?[ \t]*<\/success>|Bot chose silence\.?(?:[ \t]*<\/success>)?)[ \t]*\r?(?:\n|\z)//img;
   # A line starting with "Reason:" beside a marker line is the reason for that
   # silence (stay_silent's argument printed as text), so it goes with the
   # markers instead of out to IRC.
@@ -80,10 +98,7 @@ sub clean_ai_output {
   # The normalize step trims the rest.
   $text =~ s/\s+$//a;
   # Models sometimes address themselves ("burt_bot: mateu: hi"); drop a leading own-nick prefix.
-  my $own_nick = $self->can('get_nickname') ? ($self->get_nickname // '') : '';
-  if (length $own_nick) {
-    (my $short = $own_nick) =~ s/(?:_bot|_agent)\z//i;
-    my $nick_re = join '|', map { quotemeta } grep { length } ($own_nick, $short);
+  if (length $nick_re) {
     $text =~ s/^[ \t]*(?:$nick_re)[ \t]*[:,][ \t]*(?=\S)//img;
   }
   $self->_log_cleanup_change($prefix . 'strip_markup', $before_markup, $text);
