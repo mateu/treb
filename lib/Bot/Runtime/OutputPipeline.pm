@@ -14,6 +14,15 @@ sub clean_ai_output {
   my $text = $args{text} // '';
   my $prefix = $args{log_prefix} // '';
 
+  # The bot's own nick or short alias, and a tool-result label, either of which
+  # may lead a tool-name, silence-marker or Reason: line below.
+  my $own_nick = $self->can('get_nickname') ? ($self->get_nickname // '') : '';
+  (my $short_nick = $own_nick) =~ s/(?:_bot|_agent)\z//i;
+  my $nick_re = join '|', map { quotemeta } grep { length } ($own_nick, $short_nick);
+  my $nick_lead = length $nick_re ? qr/(?:(?:$nick_re)[ \t]*[:,][ \t]*)?/i : qr//;
+  my $label = qr/(?:(?:status|success|result)[ \t]*:[ \t]*)?/i;
+  # A tool-name line may also have the * of "*stay_silent*" after the nick.
+  my $tool_lead = length $nick_re ? qr/(?:(?:$nick_re)[ \t]*[:,][ \t]*(?:\*[ \t]*)?)?/i : qr//;
   my $before_strip = $text;
   $text =~ s/<think\b[^>]*>.*?<\/think>\s*//gsi;
   $text =~ s/<thinking\b[^>]*>.*?<\/thinking>\s*//gsi;
@@ -40,7 +49,10 @@ sub clean_ai_output {
   my $before_markup = $text;
   $text =~ s/^<\s*\@?\s*(\w+)\s*>:?\s*/$1: /mg;
   $text =~ s/<\s*\@?\s*(\w+)\s*>/$1/g;
-  $text =~ s/^\*?\s*(save_note|recall_notes|update_note|delete_note|recall_history|stay_silent|set_alarm|list_alarms|cancel_alarm|whois|send_private_message)\b[^\n]*\n?//mg;
+  # Tool-name lines, also with the bot's own nick in front. A printed
+  # stay_silent line is a silence marker for the reason removal below.
+  my $silence_tool_line = $text =~ /^\*?\s*${tool_lead}stay_silent\b/m;
+  $text =~ s/^\*?\s*${tool_lead}(save_note|recall_notes|update_note|delete_note|recall_history|stay_silent|set_alarm|list_alarms|cancel_alarm|whois|send_private_message)\b[^\n]*\n?//mg;
   $text =~ s/^\s*end_turn:\s*\n?//img;
   $text =~ s/^\s*System\s*\(untrusted\)\s*:\s*\[You were silent\. No response was needed\.\]\s*\n?//img;
   $text =~ s/^\s*System\s*\(untrusted\)\s*:\s*No response needed\.\s*\n?//img;
@@ -52,11 +64,6 @@ sub clean_ai_output {
   # goes with the marker. Whitespace after a marker stays on its line, so an
   # indented repeat is still at a line start for the next match, and CRLF ends
   # a line.
-  my $own_nick = $self->can('get_nickname') ? ($self->get_nickname // '') : '';
-  (my $short_nick = $own_nick) =~ s/(?:_bot|_agent)\z//i;
-  my $nick_re = join '|', map { quotemeta } grep { length } ($own_nick, $short_nick);
-  my $nick_lead = length $nick_re ? qr/(?:(?:$nick_re)[ \t]*[:,][ \t]*)?/i : qr//;
-  my $label = qr/(?:(?:status|success|result)[ \t]*:[ \t]*)?/i;
   my $lead = qr/^\s*$nick_lead$label/im;
   my $before_markers = $text;
   $text =~ s/${lead}I stayed silent\b[^\n]*\n?//img;
@@ -84,8 +91,9 @@ sub clean_ai_output {
   # A line starting with "Reason:" beside a marker line is the reason for that
   # silence (stay_silent's argument printed as text), so it goes with the
   # markers instead of out to IRC. It may carry the same nick and label as a
-  # marker line; whitespace stays on its line.
-  $text =~ s/^[ \t]*$nick_lead${label}reason[ \t]*:[^\n]*\n?//img if $text ne $before_markers;
+  # marker line; whitespace stays on its line. A printed stay_silent line
+  # counts as a marker here.
+  $text =~ s/^[ \t]*$nick_lead${label}reason[ \t]*:[^\n]*\n?//img if $text ne $before_markers || $silence_tool_line;
   # Judge the reply as silence only once the marker lines above are gone, so
   # what remains is treated as if the model had sent it alone: a real answer
   # next to a marker goes out, silence or narration next to one doesn't.
