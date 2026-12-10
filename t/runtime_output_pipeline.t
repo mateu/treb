@@ -455,7 +455,7 @@ subtest '132/AC-1: a leaked reason with the own nick or a label goes with the ma
     ["no output\n<burt_bot>\n$reason\n$answer" => $answer],
     # A reasoning block at the end of the reason line joins the next line onto
     # it, so both go, as without the lead (an accepted trade-off in #132).
-    ["no output\nburt_bot: $reason <think>x</think>\n$answer" => ''],
+    # Moved to 136/AC-1: #136 keeps the line break after a reasoning block.
   );
   for my $case (@changed) {
     my ($input, $expected) = @{$case};
@@ -481,7 +481,7 @@ subtest '132/AC-2: other lines give what they gave before' => sub {
     # The two stay_silent cases moved to 137/AC-1: #137 counts that line as a marker.
     # The unprefixed forms.
     ['status: (still respecting it) Reason: the cache was cold.' => ''],
-    ["no output\n$reason <think>x</think>\n$answer" => ''],
+    # Moved to 136/AC-1: #136 keeps the line break after a reasoning block.
     ["no output\n$reason\n$answer" => $answer],
     ["no output\n$answer\n$reason" => $answer],
     ["$answer\n\n$reason\nSecond line.\nno output" => "$answer\n\nSecond line."],
@@ -545,8 +545,8 @@ subtest '137/AC-1: a reason beside a printed stay_silent line goes, and so does 
     # with the next line; until #136 a reasoning block joins the next line.
     ["<burt_bot>\nstay_silent\n$reason\n$answer" => $answer],
     ["<burt_bot>\nsave_note x\n$answer" => $answer],
-    ["burt_bot: stay_silent <think>x</think>\n$answer" => ''],
-    ["stay_silent\n$reason <think>x</think>\n$answer" => ''],
+    # Moved to 136/AC-1: #136 keeps the line break after a reasoning block.
+    # Moved to 136/AC-1: #136 keeps the line break after a reasoning block.
   );
   for my $case (@changed) {
     my ($input, $expected) = @{$case};
@@ -581,6 +581,132 @@ subtest '137/AC-2: other tool lines and shapes give what they gave before' => su
     ["stay_silent\nReason\n: not addressed.\n$answer" => "Reason\n: not addressed.\n$answer"],
     ["Reason: The cache is cold.\n$answer" => "Reason: The cache is cold.\n$answer"],
     ["$answer\nReason: The cache is cold." => "$answer\nReason: The cache is cold."],
+  );
+  for my $case (@pinned) {
+    my ($input, $expected) = @{$case};
+    is($nicked->($input), $expected, 'unchanged: ' . $show->($input));
+  }
+};
+
+# #136: removing a reasoning block keeps the line break after it, unless the
+# block is alone on its line or right after an address. Inputs and outputs
+# below were measured on main and the change.
+subtest '136/AC-1: a removed reasoning block no longer joins the next line' => sub {
+  my @changed = (
+    ["no output\nburt_bot: Reason: not addressed. <think>x</think>\nHere is the answer." => "Here is the answer."],
+    ["no output\nReason: not addressed. <think>x</think>\nHere is the answer." => "Here is the answer."],
+    ["no output\nReason: not addressed. <thinking>x</thinking>\nHere is the answer." => "Here is the answer."],
+    ["no output\nReason: not addressed. <reason>x</reason>\nHere is the answer." => "Here is the answer."],
+    ["Here is the answer. <think>x</think>\nSecond line." => "Here is the answer.\nSecond line."],
+    ["no output <think>x</think>\nHere is the answer." => "Here is the answer."],
+    ["Here is the answer. <think>x</think>\n  Indented line." => "Here is the answer.\nIndented line."],
+    ["Here is the answer. <think>x</think>\x{A0}\nSecond line." => "Here is the answer.\nSecond line."],
+    ["Here is the answer. <think>x\n</think>\nNext." => "Here is the answer.\nNext."],
+    ["Reason: The cache is cold. <think>x</think>\nHere is the answer." => "Reason: The cache is cold.\nHere is the answer."],
+    ["Here is the answer. <think>x</think>\nI'll stay quiet." => "Here is the answer."],
+    ["Here is the answer. <think>x</think>\n<burt_bot> hi" => "Here is the answer.\nhi"],
+    ["Here is the answer. <think>x</think>\nsave_note foo" => "Here is the answer."],
+    ["burt_bot: no output <think>x</think>\nHere is the answer." => "Here is the answer."],
+    ["Here is the answer. <think>x</think>\nReason: The cache is cold." => "Here is the answer.\nReason: The cache is cold."],
+    ["mateu: see <think>x</think>\nthe docs." => "mateu: see\nthe docs."],
+    ["burt_bot: stay_silent <think>x</think>\nHere is the answer." => "Here is the answer."],
+    ["stay_silent\nReason: not addressed. <think>x</think>\nHere is the answer." => "Here is the answer."],
+    # From the pre-review audit (neighbouring steps, U+0085, CRLF, two blocks).
+    ["A <think>x</think>\r\nB" => "A\nB"],
+    ["A <think>x</think>\x{85}B" => "A \x{85}B"],
+    ["A <think>x</think>\n<think>y</think>\nB" => "A\nB"],
+    ["A <think>x</think>\n<burt_bot>\nReason: not addressed.\nno output" => "A"],
+    ["A <think>x</think>\nThought: hmm\nB" => "A\nB"],
+    ["A <think>x</think>\nSystem (untrusted): No response needed.\nB" => "A\nB"],
+    ["A <think>x</think>\n(still respecting it)\nB" => "A\nB"],
+    ["A <think>x</think>\nburt_bot: no output\nB" => "A\nB"],
+    ["A <think>x</think>\nstay_silent\nReason: not addressed." => "A"],
+    ["burt_bot: Reason: not addressed. <think>x</think>\nHere is the answer." => "Reason: not addressed.\nHere is the answer."],
+    ["A <think>x</think>\nburt_bot: mateu: hi" => "A\nmateu: hi"],
+    # From local review: a blank line after a block that follows text stays.
+    ["A <think>x</think>\n\nB" => "A\n\nB"],
+    # Malformed nesting (accepted trade-off): an unclosed opener before a block
+    # alone on its line is left to the unclosed-<reason> strip.
+    ["First. <reason>outer\n<reason>inner</reason>\nSecond." => "First."],
+    # Malformed nesting and mixed tags glued before an address (accepted trade-off).
+    ["A<reason>outer\n<reason>inner</reason>\nouter</reason>\nB" => "A\nB"],
+    ["First.\n<reason a=\"b\">x</reason>mateu: <think>y</think>\nSecond." => "First.\nmateu:\nSecond."],
+  );
+  for my $case (@changed) {
+    my ($input, $expected) = @{$case};
+    is($nicked->($input), $expected, 'kept apart: ' . $show->($input));
+  }
+};
+
+subtest '136/AC-2: blocks alone on a line, inline blocks and addresses give what they gave before' => sub {
+  my @pinned = (
+    ["First.\n<think>x</think>\nSecond." => "First.\nSecond."],
+    ["First.\n  <think>x</think>  \nSecond." => "First.\nSecond."],
+    ["<think>x</think>\n\nAnswer." => "Answer."],
+    ["<think>\nline1\nline2\n</think>\n\nAnswer." => "Answer."],
+    ["<think>x</think>\r\nAnswer." => "Answer."],
+    ["First.\r\n<think>x</think>\r\nSecond." => "First.\nSecond."],
+    ["Answer.\n<think>x</think>" => "Answer."],
+    ["<THINK>x</THINK>\nAnswer." => "Answer."],
+    ["<think>a</think> text\n<think>b</think>\nmore" => "text\nmore"],
+    ["<think>a</think>\n<think>b</think>\nAnswer." => "Answer."],
+    ["<think>a</think>\ntext\n<think>b</think>\nmore" => "text\nmore"],
+    ["<think>x</think>Answer" => "Answer"],
+    ["<think>x</think> Answer.\nMore." => "Answer.\nMore."],
+    ["Answer.<think>x</think>" => "Answer."],
+    ["A <think>x</think> B" => "A B"],
+    ["<think>hidden</think>  <\@mateu>  hello  \nsave_note foo\n" => "mateu: hello"],
+    ["<thinking>internal</thinking> <nick> retry" => "nick: retry"],
+    ["<reason>skip</reason>\nhello there" => "hello there"],
+    ["Answer.\n<reason>not addressed</reason>" => "Answer."],
+    ["<reason>bot-to-bot banter</reason> I'll stay quiet." => ""],
+    ["<reason>Never closed, bot-to-bot banter" => ""],
+    ["<think>x</think>\x{A0}\nAnswer" => "Answer"],
+    ["First.\n<think>x</think>\x{A0}\nSecond." => "First.\nSecond."],
+    ["Reason: not addressed. <think>x</think>\nHere is the answer." => ""],
+    ["Thought: hmm\nAnswer." => "Answer."],
+    ["mateu: <think>x</think>\nHere is the answer." => "mateu: Here is the answer."],
+    ["burt_bot: <think>x</think>\nHere is the answer." => "Here is the answer."],
+    ["burt_bot: mateu: <think>x</think>\nHere is the answer." => "mateu: Here is the answer."],
+    ["mateu, <think>x</think>\n\nHere is the answer." => "mateu, Here is the answer."],
+    ["Reason: <think>x</think>\nnot addressed.\nHere is the answer." => ""],
+    ["mateu: <reason>not addressed</reason>\nHere is the answer." => "mateu: Here is the answer."],
+    ["<mateu> <think>x</think>\nHere is the answer." => "mateu: Here is the answer."],
+    ["no output\n<think>x</think>\nHere is the answer." => "Here is the answer."],
+    ["<think>x</think>\nReason: not addressed.\nHere is the answer." => ""],
+    ["<think>x</think>\nno output\nHere is the answer." => "Here is the answer."],
+    ["no output <think>x</think>" => ""],
+    ["(still respecting it) <think>x</think>\nHere is the answer." => "Here is the answer."],
+    ["stay_silent <think>x</think>\nReason: not addressed.\nHere is the answer." => "Here is the answer."],
+    # Two blocks on a line or after an address; unmatched, nested and encoded tags.
+    ["First.\n<think>x</thinking>\nSecond." => "First.\nthink: x</thinking>\nSecond."],
+    ["First.\n<think><think>a</think></think>\nSecond." => "First.\n</think>\nSecond."],
+    ["First.\n<reason>x</reason> <think>y</think>\nSecond." => "First.\nSecond."],
+    ["mateu: <think>x</think> <think>y</think>\nA" => "mateu: A"],
+    ["&lt;think&gt;x&lt;/think&gt;\nA" => "<think>x</think>\nA"],
+    # From local review: Thought: lines, glued and attributed blocks, CR, blank and indented lines, mixed tags.
+    ["Thought: hidden\n<reason>internal</reason>\n  Here is the answer." => "Here is the answer."],
+    ["Thought: hidden\n<think>internal</think>\n  Here is the answer." => "Here is the answer."],
+    ["Thought: hidden\n<reason>internal</reason> Here is the answer." => "Here is the answer."],
+    ["<think>x</think>Note: <think>y</think>\nHere is the answer." => "Note: Here is the answer."],
+    ["<think mode=\"brief\">x</think>Note: <think>y</think>\nHere is the answer." => "Note: Here is the answer."],
+    ["First.\n\r<think>x</think>\nSecond." => "First.\nSecond."],
+    ["First.\n<think>y</think> <reason>x</reason>\nSecond." => "First.\nSecond."],
+    ["<think>x</think> Answer.\nMore." => "Answer.\nMore."],
+    ["<think>x</think>mateu: <think>y</think>\nA" => "mateu: A"],
+    ["mateu: <reason>a</reason> <think>b</think>\nA" => "mateu: A"],
+    ["First.\n<think>x</think>\n\nSecond." => "First.\nSecond."],
+    ["First.\n\n<think>x</think>\n\nSecond." => "First.\n\nSecond."],
+    ["First.\n<think>x</think>\n  Indented." => "First.\nIndented."],
+    ["First.\n<think>a</think> <think>b</think>\n\nSecond." => "First.\nSecond."],
+    ["\@mateu: <think>x</think>\nA" => "\@mateu: A"],
+    # Any whitespace but a line feed before a line-start block; <reason> after the
+    # Thought: strip; U+00A0 after an inline block.
+    ["A\n\x{85}<think>x</think>\nB" => "A\n\x{85}B"],
+    ["A\n\x{B}<think>x</think>\nB" => "A\n\x{B}B"],
+    ["A\n\n<think>x</think>\nB" => "A\n\nB"],
+    ["Thought: hidden <reason>x\nB\n</reason>\nHere is the answer." => ""],
+    ["A<think>x</think>\x{A0}B" => "AB"],
   );
   for my $case (@pinned) {
     my ($input, $expected) = @{$case};

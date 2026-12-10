@@ -1007,4 +1007,23 @@ subtest '137/AC-3: a reason beside a printed stay_silent line through do_raid' =
   }
 };
 
+subtest '136/AC-3: an answer after a reasoning block through do_raid' => sub {
+  my $answer = 'Here is the answer.';
+  my $from_human = sub { my %extra = @_; { input => 'prompt', channel => '#ai',
+    messages => [{ nick => 'mateu', channel => '#ai', msg => 'what is it?', source_kind => 'conversation', %extra }] } };
+  my $burt = sub {
+    my ($reply, %args) = @_;
+    my $bot = Local::NickedCleanupRaidFlowBot->new(pending => $from_human->(%{ $args{msg} || {} }), replies => [$reply, 'Retry answer.']);
+    do_raid(self => $bot);
+    return [map { $_->{msg} } @{ $bot->{sent} }];
+  };
+  for my $warm (0, 1) {
+    my $lane = $warm ? 'warm' : 'ordinary';
+    is_deeply($burt->("no output\nburt_bot: Reason: not addressed. <think>x</think>\n$answer", msg => { warm_human => $warm }), [$answer],
+      "$lane lane: the answer after a reason line ending in a block is sent");
+    is_deeply($burt->("$answer <think>x</think>\nI'll stay quiet.", msg => { warm_human => $warm }), [$answer],
+      "$lane lane: a marker line after an answer ending in a block goes alone");
+  }
+};
+
 done_testing;
