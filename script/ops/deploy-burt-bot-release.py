@@ -38,6 +38,26 @@ def backupdb(src, dst):
             raise RuntimeError(f"backup quick_check failed: {dst}")
 
 
+def workbench_changes(root, old, new):
+    """Every path under script/workbench changed between two commits.
+
+    NUL-separated and unstripped, so git neither quotes nor trims a name, and
+    without rename detection, so a rename reports its source path too.
+    """
+    raw = subprocess.run(["git", "-C", str(root), "diff", "--name-only", "-z", "--no-renames", old, new,
+                          "--", "script/workbench"], check=True, capture_output=True).stdout
+    return [p for p in raw.decode("utf-8", "surrogateescape").split("\0") if p]
+
+
+def blocking_workbench_paths(paths):
+    """The changed workbench paths (from workbench_changes) that need the full
+    broker rollout: all but top-level test_*.py files (CI's unittest discovery
+    pattern), because the broker runs from its installed copy and nothing at
+    runtime imports them.
+    """
+    return [p for p in paths if not re.fullmatch(r"script/workbench/test_[^/]*\.py", p)]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sha", required=True)
@@ -58,9 +78,9 @@ def main():
     cur_commit = (cur_dir / ".git-commit").read_text().strip() if (cur_dir / ".git-commit").exists() else out("git", "-C", str(ROOT), "rev-parse", m.group(1))
     if cur_commit == a.sha:
         sys.exit(f"{a.sha[:12]} is already live")
-    touched = out("git", "-C", str(ROOT), "diff", "--name-only", cur_commit, a.sha, "--", "script/workbench")
-    if touched:
-        sys.exit("change touches script/workbench (use the full broker rollout):\n" + touched)
+    blocking = blocking_workbench_paths(workbench_changes(ROOT, cur_commit, a.sha))
+    if blocking:
+        sys.exit("change touches script/workbench (use the full broker rollout):\n" + "\n".join(blocking))
     changed = out("git", "-C", str(ROOT), "diff", "--name-only", cur_commit, a.sha)
     if BROKER_DB.exists():
         with sqlite3.connect(BROKER_DB) as db:
