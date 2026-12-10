@@ -411,4 +411,92 @@ subtest '129/AC-2: other lines give what they gave before' => sub {
   }
 };
 
+# #132: a Reason: line beside a marker goes with the marker even when it starts
+# with the bot's own nick or a status:/success:/result: label, as a marker line
+# may (#129). Inputs and outputs below were measured on main and the change.
+my $show = sub {
+  my ($s) = @_;
+  $s =~ s/\r/\\r/g;
+  $s =~ s/\n/ \/ /g;
+  $s =~ s/([^\x20-\x7E])/sprintf('<U+%04X>', ord $1)/ge;
+  return $s;
+};
+my $reason = 'Reason: not addressed.';
+
+subtest '132/AC-1: a leaked reason with the own nick or a label goes with the marker' => sub {
+  my @changed = (
+    ["no output\nburt_bot: $reason" => ''],
+    ["no output\nburt_bot: $reason\n$answer" => $answer],
+    ["$answer\nBurt, reason: not addressed.\nno output" => $answer],
+    ["I'll stay quiet.\nBURT_BOT: REASON: not addressed.\n$answer" => $answer],
+    ["no output\n<burt_bot> $reason\n$answer" => $answer],
+    ["burt_bot: no output\nburt_bot: $reason\n$answer" => $answer],
+    ["no output\n$answer\nburt_bot: $reason" => $answer],
+    ["no output\nstatus: $reason\n$answer" => $answer],
+    ["no output\nsuccess: $reason\n$answer" => $answer],
+    ["no output\nburt_bot: result: $reason\n$answer" => $answer],
+    ["no output\nburt_bot: $reason\r\n$answer" => $answer],
+    ["no output\nburt_bot: $reason\x{A0}\n$answer" => $answer],
+    ["<think>x</think>no output\nburt_bot: $reason\n$answer" => $answer],
+    ["no output\nburt_bot: Reason: not addressed\x{E2}\x{80}\x{A6}\n$answer" => $answer],
+    ["burt_bot: Reason: just housemates chatting.\nI'll stay quiet.\n$answer" => $answer],
+    ["no output\nburt_bot: $reason\nHere is the answer &amp; more." => 'Here is the answer & more.'],
+    ["no output\nburt_bot: $reason\n(The cache is cold.)" => '(The cache is cold.)'],
+    ["no output\nburt_bot: $reason\nJust listening." => ''],
+    # A genuine answer line starting with Reason: beside a marker goes too, as
+    # without the nick since #123.
+    ["no output\nburt_bot: Reason: the lock is taken before the fork, so the child inherits it." => ''],
+    # Whitespace stays on the reason's line: the blank line before it is kept.
+    ["$answer\n\nburt_bot: $reason\nSecond line.\nno output" => "$answer\n\nSecond line."],
+    # A reason left on a same-line marker's line goes, as without the lead.
+    ['status: (still respecting it) result: Reason: the cache was cold.' => ''],
+    ['(still respecting it) burt_bot: Reason: the cache was cold.' => ''],
+    # The markup step joins a <nick> tag alone on its line with the next line.
+    ["no output\n<burt_bot>\n$reason\n$answer" => $answer],
+    # A reasoning block at the end of the reason line joins the next line onto
+    # it, so both go, as without the lead (an accepted trade-off in #132).
+    ["no output\nburt_bot: $reason <think>x</think>\n$answer" => ''],
+  );
+  for my $case (@changed) {
+    my ($input, $expected) = @{$case};
+    is($nicked->($input), $expected, 'reason removed: ' . $show->($input));
+  }
+};
+
+subtest '132/AC-2: other lines give what they gave before' => sub {
+  my @pinned = (
+    # The edited pattern on line-crossing shapes keeps main's behaviour.
+    ["no output\nburt_bot: Reason\n: not addressed.\n$answer" => "Reason\n: not addressed.\n$answer"],
+    ["no output\nburt_bot:\n$reason\n$answer" => "burt_bot:\n$answer"],
+    ["no output\nstatus:\n$reason\n$answer" => "status:\n$answer"],
+    ["no output\nburt_bot:\x{A0}$reason\n$answer" => "burt_bot: $reason\n$answer"],
+    # No marker (D-2), another nick, error: (D-3), a tool-name line.
+    ['burt_bot: Reason: the lock is taken before the fork, so the child inherits it.' => 'Reason: the lock is taken before the fork, so the child inherits it.'],
+    ["burt_bot: $answer\nburt_bot: Reason: the cache was cold." => "$answer\nReason: the cache was cold."],
+    ["burt_bot: $reason" => $reason],
+    ["burt_bot: $reason\n$answer" => "$reason\n$answer"],
+    ["mateu: $reason\nno output\n$answer" => "mateu: $reason\n$answer"],
+    ["no output\nerror: $reason\n$answer" => "error: $reason\n$answer"],
+    ["Reason: just housemates chatting.\nI'll stay quiet.\n$answer" => ''],
+    ["stay_silent\nburt_bot: $reason\n$answer" => "$reason\n$answer"],
+    ["stay_silent\n$reason\n$answer" => "$reason\n$answer"],
+    # The unprefixed forms.
+    ['status: (still respecting it) Reason: the cache was cold.' => ''],
+    ["no output\n$reason <think>x</think>\n$answer" => ''],
+    ["no output\n$reason\n$answer" => $answer],
+    ["no output\n$answer\n$reason" => $answer],
+    ["$answer\n\n$reason\nSecond line.\nno output" => "$answer\n\nSecond line."],
+    # Two #129 behaviours recorded in #132.
+    ["status:\nno output\n$answer" => $answer],
+    ["Burt,\nno output\n$answer" => $answer],
+    ["burt_bot:\nno output\n$answer" => $answer],
+    ['status: (still respecting it) was the literal note.' => 'was the literal note.'],
+    ["result: (still respecting it) $answer" => $answer],
+  );
+  for my $case (@pinned) {
+    my ($input, $expected) = @{$case};
+    is($nicked->($input), $expected, 'unchanged: ' . $show->($input));
+  }
+};
+
 done_testing;

@@ -928,4 +928,45 @@ subtest '129/AC-3: nick and indented markers through do_raid' => sub {
   }
 };
 
+# #132: a leaked reason with the bot's own nick goes with the marker through
+# do_raid, for the bot whose nick it is, and Burt's guard then sees the rest.
+subtest '132/AC-3: own-nick reasons through do_raid' => sub {
+  my $answer = 'Here is the answer.';
+  my $reason = 'Reason: not addressed.';
+  my $from_human = sub { my %extra = @_; { input => 'prompt', channel => '#ai',
+    messages => [{ nick => 'mateu', channel => '#ai', msg => 'what is it?', source_kind => 'conversation', %extra }] } };
+  my $burt = sub {
+    my ($reply, %args) = @_;
+    my $bot = Local::NickedCleanupRaidFlowBot->new(pending => $from_human->(%{ $args{msg} || {} }), replies => [$reply, 'Retry answer.']);
+    do_raid(self => $bot, $args{guard} ? (post_cleanup_guard => $args{guard}) : ());
+    return [map { $_->{msg} } @{ $bot->{sent} }];
+  };
+  is_deeply($burt->("no output\nburt_bot: $reason\n$answer"), [$answer], 'Burt: only the answer is sent');
+
+  # A Treb-like bot in its bot-to-bot lane.
+  my $treb = sub {
+    my ($reply) = @_;
+    my $bot = Local::NickedCleanupRaidFlowBot->new(
+      pending => { input => 'prompt', channel => '#ai',
+        messages => [{ nick => 'burt_bot', channel => '#ai', msg => 'ping', source_kind => 'bert_conversation' }] },
+      replies => [$reply],
+    );
+    $bot->{nick} = 'treb_bot';
+    do_raid(self => $bot, allow_bert_non_substantive => 1);
+    return [map { $_->{msg} } @{ $bot->{sent} }];
+  };
+  is_deeply($treb->("no output\ntreb_bot: $reason\n$answer"), [$answer], "treb_bot: its own nick's reason goes");
+  is_deeply($treb->("no output\nburt_bot: $reason\n$answer"), ["burt_bot: $reason\n$answer"], "treb_bot: another bot's nick is kept");
+
+  # Burt's guard (stand-in): refuse a parenthetical repeating his last reply.
+  for my $warm (0, 1) {
+    my @checked;
+    my $guard = sub { my (undef, undef, $text) = @_; push @checked, $text; return $text eq '(The cache is cold.)' ? 1 : 0 };
+    my $sent = $burt->("no output\nburt_bot: $reason\n(The cache is cold.)", guard => $guard, msg => { warm_human => $warm });
+    my $lane = $warm ? 'warm' : 'ordinary';
+    is_deeply($sent, [], "$lane lane: a repeated parenthetical behind an own-nick reason is not sent");
+    is_deeply(\@checked, ['(The cache is cold.)'], "$lane lane: because the guard refused it");
+  }
+};
+
 done_testing;
