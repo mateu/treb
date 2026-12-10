@@ -880,4 +880,52 @@ subtest '123/AC-7: a retry after non-substantive output passes the post-cleanup 
     'a retry the guard accepts still goes out');
 };
 
+# #129: marker lines with the bot's own nick or an indent are stripped, in the
+# bot's own lanes, and what remains passes the post-cleanup guard as usual.
+{
+  package Local::NickedCleanupRaidFlowBot;
+  our @ISA = ('Local::RealCleanupRaidFlowBot');
+  sub get_nickname { return $_[0]{nick} // 'burt_bot' }
+}
+
+subtest '129/AC-3: nick and indented markers through do_raid' => sub {
+  my $answer = 'Here is the answer.';
+  my $repeat = "(still respecting it)\n  (still respecting it)";
+  my $from_human = sub { my %extra = @_; { input => 'prompt', channel => '#ai',
+    messages => [{ nick => 'mateu', channel => '#ai', msg => 'what is it?', source_kind => 'conversation', %extra }] } };
+  my $burt = sub {
+    my ($reply, %args) = @_;
+    my $bot = Local::NickedCleanupRaidFlowBot->new(pending => $from_human->(%{ $args{msg} || {} }), replies => [$reply, 'Retry answer.']);
+    do_raid(self => $bot, $args{guard} ? (post_cleanup_guard => $args{guard}) : ());
+    return [map { $_->{msg} } @{ $bot->{sent} }];
+  };
+  is_deeply($burt->("burt_bot: no output\n$answer"), [$answer], 'Burt: own-nick marker, then an answer');
+  is_deeply($burt->("$repeat\n$answer"), [$answer], 'Burt: indented repeated marker, then an answer');
+
+  # A Treb-like bot in its bot-to-bot lane, which lets borderline output through.
+  my $treb = sub {
+    my ($reply) = @_;
+    my $bot = Local::NickedCleanupRaidFlowBot->new(
+      pending => { input => 'prompt', channel => '#ai',
+        messages => [{ nick => 'burt_bot', channel => '#ai', msg => 'ping', source_kind => 'bert_conversation' }] },
+      replies => [$reply],
+    );
+    $bot->{nick} = 'treb_bot';
+    do_raid(self => $bot, allow_bert_non_substantive => 1);
+    return [map { $_->{msg} } @{ $bot->{sent} }];
+  };
+  is_deeply($treb->("treb_bot: no output\n$answer"), [$answer], 'treb_bot: own-nick marker, then an answer');
+  is_deeply($treb->($repeat), [], 'treb_bot: the repeated marker alone is not sent');
+
+  # Burt's guard (stand-in): refuse a parenthetical repeating his last reply.
+  for my $warm (0, 1) {
+    my @checked;
+    my $guard = sub { my (undef, undef, $text) = @_; push @checked, $text; return $text eq '(The cache is cold.)' ? 1 : 0 };
+    my $sent = $burt->("burt_bot: no output\n(The cache is cold.)", guard => $guard, msg => { warm_human => $warm });
+    my $lane = $warm ? 'warm' : 'ordinary';
+    is_deeply($sent, [], "$lane lane: a repeated parenthetical after a nick marker is not sent");
+    is_deeply(\@checked, ['(The cache is cold.)'], "$lane lane: because the guard refused it");
+  }
+};
+
 done_testing;

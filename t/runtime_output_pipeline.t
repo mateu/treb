@@ -335,4 +335,80 @@ subtest '123/AC-6: a Reason: line beside a marker goes with the marker' => sub {
     'only a line that itself starts with Reason: is removed');
 };
 
+# #129: a marker line is stripped with the bot's own nick or a tool-result
+# label in front, indented or repeated, or ending in CRLF; the echoed
+# stay_silent result is a marker line too.
+{
+  package NickedRealBot;
+  our @ISA = ('RealNormalizerBot');
+  sub get_nickname { 'burt_bot' }
+}
+
+my $answer = 'Here is the answer.';
+my $nicked = sub { clean_ai_output(self => NickedRealBot->new, text => $decoded->($_[0])) };
+
+subtest '129/AC-1: marker lines with a nick, a label, an indent or a CRLF are stripped' => sub {
+  my @markers = (
+    'burt_bot: no output', "Burt, I'll stay quiet.", 'status: no output', 'success: I stayed silent.',
+    'result: (no message)', "(still respecting it)\n  (still respecting it)", "no output.\r", 'success: Bot chose silence.',
+    '<success>Bot chose silence.</success>', 'burt_bot: status: no output', '<burt_bot> no output',
+    '  <success>Bot chose silence.</success>', 'burt_bot: <success>Bot chose silence.</success>',
+    'Bot chose silence', 'Bot chose silence.</success>',
+    'status: *system* Burt is staying silent', 'burt_bot: *system* still just observing',
+    "status: no output.\x{A0}",
+  );
+  for my $marker (@markers) {
+    (my $shown = $marker) =~ s/\r/\\r/g;
+    $shown =~ s/\n/ \/ /g;
+    $shown =~ s/\x{A0}/<NBSP>/g;
+    is($nicked->("$marker\n$answer"), $answer, "the answer is kept: $shown");
+    is($nicked->($marker), '', "alone, nothing: $shown");
+  }
+  is($nicked->("$answer\nstatus: no output\x{A0}"), $answer, 'a marker after the answer, ending in U+00A0');
+  # Like an unprefixed no-output marker on main, it takes a following line of
+  # punctuation only along.
+  is($nicked->("$answer\nstatus: no output\n...\nSecond line."), "$answer\nSecond line.", 'a punctuation-only line after the marker goes with it');
+};
+
+subtest '129/AC-2: other lines give what they gave before' => sub {
+  my @pinned = (
+    ["mateu: no output\n$answer" => ''],
+    ["error: no output\n$answer" => ''],
+    ["I'll stay quiet. $answer" => ''],
+    ["(I respected her choice.) $answer" => $answer],
+    ["Bot chose silence. $answer" => ''],
+    # Text after the echoed result on the same line keeps the line (D-4).
+    ['Bot chose silence. Here is the answer, because the cache was cold.' => 'Bot chose silence. Here is the answer, because the cache was cold.'],
+    ["Status: the build is green.\n$answer" => "Status: the build is green.\n$answer"],
+    # The echoed result's tail needs the line end; U+00A0 isn't taken.
+    ["success: Bot chose silence.\x{A0}\n$answer" => ''],
+    ["(No response -\nsilent)\n$answer" => $answer],
+    ["[No response needed -\nI chose silence]\n$answer" => $answer],
+    ["$answer\n\nno output\nSecond line." => "$answer\nSecond line."],
+    ["burtle: no output\n$answer" => ''],
+    ["status: success: no output\n$answer" => ''],
+    # Whitespace inside a marker still spans lines, as on main.
+    ["(no output\n)\n$answer" => $answer],
+    # A bare *system* line still continues onto the next line, as on main; with
+    # a label or nick in front it stays on its own line.
+    ["*system*\nThe camera is still just observing the parking lot.\n$answer" => $answer],
+    ["status: *system*\nThe camera is still just observing the parking lot.\n$answer" => "status: *system*\nThe camera is still just observing the parking lot.\n$answer"],
+    ["burt_bot: *system*\nThe camera is still just observing the parking lot.\n$answer" => "*system*\nThe camera is still just observing the parking lot.\n$answer"],
+    # The same for the staying-silent variant (here the silence check then drops
+    # the prefixed reply whole, as on main).
+    ["*system*\nThe camera says it is staying silent for now.\n$answer" => $answer],
+    ["status: *system*\nThe camera says it is staying silent for now.\n$answer" => ''],
+    ["successful run. Bot chose silence.\n$answer" => "successful run. Bot chose silence.\n$answer"],
+    # A bare "success" counts only with the closing tag (D-4).
+    ['successBot chose silence.' . "\nHere is the answer, because the cache was cold." => "successBot chose silence.\nHere is the answer, because the cache was cold."],
+    ["$answer\nno output\n...\nSecond line." => "$answer\nSecond line."],
+  );
+  for my $case (@pinned) {
+    my ($input, $expected) = @{$case};
+    (my $shown = $input) =~ s/\n/ \/ /g;
+    $shown =~ s/\x{A0}/<NBSP>/g;
+    is($nicked->($input), $expected, "unchanged: $shown");
+  }
+};
+
 done_testing;
