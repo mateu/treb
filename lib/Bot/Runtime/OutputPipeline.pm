@@ -68,10 +68,14 @@ sub clean_ai_output {
   $text = repair_mojibake_text($text, \@repairs);
 
   my $before_markup = $text;
-  # A <nick> tag at a line start, indented or not, becomes "nick: "; the indent
-  # goes too, so later steps see the same line as without it.
-  $text =~ s/^\h*<\s*\@?\s*(\w+)\s*>:?\s*/$1: /mg;
-  $text =~ s/<\s*\@?\s*(\w+)\s*>/$1/g;
+  # Angle-bracket tags. A <nick> tag at a line start, indented or not, is an
+  # IRC-style address and becomes "nick: " (the indent goes too). Mid-line,
+  # only <@nick>, the bot's own nick, and a tool-name or tool-result tag not
+  # glued to a word (<stay_silent>, <success>, <output>... which later steps
+  # read) lose their brackets, so code and text such as $d=<F>, <STDIN>,
+  # Map<String> or Result<Status> go out as written. Code fences and code spans
+  # (CommonMark-style) are set aside first and put back unchanged.
+  $text = _rewrite_tags_outside_code($text, $nick_re);
   # Tool-name lines, also with the bot's own nick in front. A printed
   # stay_silent line is a silence marker for the reason removal below.
   my $silence_tool_line = $text =~ /^\*?\s*${tool_lead}stay_silent\b/m;
@@ -145,6 +149,54 @@ sub clean_ai_output {
   $self->_log_cleanup_change($prefix . 'normalize_text', $before_normalize, $text);
   $self->info(mojibake_repair_message($prefix . 'repair_mojibake', \@repairs, $self->{_turn_tool_names})) if @repairs;
 
+  return $text;
+}
+
+# Fenced code blocks (``` or ~~~ indented at most three spaces, closed by a run
+# of the same character at least as long, or the end of the reply) and code
+# spans (a run of backticks, not after a backslash, closed by a run of the same
+# length) are replaced by placeholders, the tag rules run on
+# the rest, and the code goes back unchanged. A reply that already contains the
+# placeholder characters is rewritten without setting code aside.
+sub _rewrite_tags_outside_code {
+  my ($text, $nick_re) = @_;
+  my @code;
+  my $protect = $text !~ /[\x{E000}-\x{E003}]/;
+  if ($protect) {
+    my $out = '';
+    while ($text =~ /\G(.*?)^( {0,3}(`{3,}|~{3,})[^\n]*(?:\n|\z))/gcms) {
+      my ($before, $open, $run) = ($1, $2, $3);
+      # A backtick fence's info string can't hold a backtick (that line is a span).
+      if (substr($run, 0, 1) eq '`' && $open =~ /\A {0,3}`++[^\n]*`/) {
+        $out .= $before . $open;
+        next;
+      }
+      my $ch = substr($run, 0, 1);
+      my $len = length $run;
+      my $close = $ch eq '`' ? qr/^ {0,3}`{$len,}\h*\r?(?:\n|\z)/m : qr/^ {0,3}~{$len,}\h*\r?(?:\n|\z)/m;
+      my $rest_start = pos $text;
+      my $block = $open;
+      if (substr($text, $rest_start) =~ /\A(.*?)($close)/s) {
+        $block .= $1 . $2;
+        pos($text) = $rest_start + length($1) + length($2);
+      } else {
+        $block .= substr($text, $rest_start);
+        pos($text) = length $text;
+      }
+      my $nl = $block =~ s/(\r?\n)\z// ? $1 : '';
+      push @code, $block;
+      $out .= $before . "\x{E002}" . $#code . "\x{E003}" . $nl;
+    }
+    $out .= substr($text, pos($text) // 0);
+    $text = $out;
+    $text =~ s{(?<![`\\])(`+)(?!`)(.+?)(?<!`)\1(?!`)}{push @code, "$1$2$1"; "\x{E000}" . $#code . "\x{E001}"}gse;
+  }
+  $text =~ s/^\h*<\s*\@?\s*(\w+)\s*>:?\s*/$1: /mg;
+  my $own = length $nick_re ? qr/(?i:$nick_re)/ : qr/(?!)/;
+  my $echo = qr/(?i:success|status|result|output|error|response|save_note|recall_notes|update_note|delete_note|recall_history|stay_silent|set_alarm|list_alarms|cancel_alarm|whois|send_private_message)/;
+  $text =~ s/<\s*\@\s*(\w+)\s*>|<\s*($own)\s*>|(?<!\w)<\s*($echo)\s*>/$1 \/\/ $2 \/\/ $3/ge;
+  # A fence inside a span comes back with the span, so restore until none are left.
+  1 while $protect && $text =~ s/[\x{E000}\x{E002}](\d+)[\x{E001}\x{E003}]/$code[$1]/g;
   return $text;
 }
 

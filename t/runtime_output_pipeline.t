@@ -984,7 +984,7 @@ subtest '144/AC-2: unindented tags, mid-line tags and encoded tags give what the
     ["  <burt_bot> Reason: not addressed." => ""],
     ["  <\@mateu>: hello" => "mateu: hello"],
     ["<mateu> hello" => "mateu: hello"],
-    ["  x <y> z" => "x y z"],
+    # The mid-line `  x <y> z` moved to 145/AC-1: #145 keeps those brackets.
     ["<think>x</think>  <mateu> hello" => "mateu: hello"],
     ["  <burt_bot>\nReason: not addressed.\nHere is the answer." => ""],
     ["  <burt_bot> Reason: not addressed.\nHere is the answer." => ""],
@@ -999,6 +999,131 @@ subtest '144/AC-2: unindented tags, mid-line tags and encoded tags give what the
     ["  <burt_bot> Reason: not addressed.\n" . ('x' x 376) => "Reason: not addressed.\n" . ('x' x 376)],
     ["  <p>Hello</p>" => "p: Hello</p>"],
     ["  <end_turn> is a marker." => "is a marker."],
+  );
+  for my $case (@pinned) {
+    my ($input, $expected) = @{$case};
+    is($nicked->($input), $expected, 'unchanged: ' . $show->($input));
+  }
+};
+
+# #145: angle brackets in code and text go out as written. Mid-line, only
+# <@nick>, the own nick and unglued tool-result tags lose their brackets, and
+# nothing inside a ``` fence or a `code` span is rewritten. Inputs and outputs
+# below were measured on main and the change.
+subtest '145/AC-1: code and other angle brackets go out as written' => sub {
+  my @changed = (
+    ["  x <y> z" => "x <y> z"],
+    # A reply already holding the placeholder characters is rewritten without
+    # setting code aside (accepted trade-off); D-1 still applies.
+    ["\x{E000} `<\@mateu>` and \$d=<F>" => "\x{E000} `mateu` and \$d=<F>"],
+    ["Use `\$d=<F>` to read a line." => "Use `\$d=<F>` to read a line."],
+    ["In Perl, while (<STDIN>) reads lines." => "In Perl, while (<STDIN>) reads lines."],
+    ["Map<String> in Java" => "Map<String> in Java"],
+    ["the <b>bold</b> tag" => "the <b>bold</b> tag"],
+    ["phschafft: it's the mux eating it - `\$d=<F>` came out as `\$d=F`" => "phschafft: it's the mux eating it - `\$d=<F>` came out as `\$d=F`"],
+    ["`<F>` is a filehandle" => "`<F>` is a filehandle"],
+    ["```perl\nwhile (<STDIN>) { print }\n```" => "```perl\nwhile (<STDIN>) { print }\n```"],
+    ["```\n<STDIN>\nnext line\n```" => "```\n<STDIN>\nnext line\n```"],
+    ["Here:\n```\n<F> is read\n```\nDone." => "Here:\n```\n<F> is read\n```\nDone."],
+    ["```perl\n<F>\n```\n<mateu> thanks" => "```perl\n<F>\n```\nmateu: thanks"],
+    ["  ```\n<F>\n  ```" => "```\n<F>\n```"],
+    ["```\n<F>" => "```\n<F>"],
+    ["Use ```<F>``` here." => "Use ```<F>``` here."],
+    ["`<\@mateu>` is how you ping" => "`<\@mateu>` is how you ping"],
+    ["```\r\n<STDIN>\r\n```" => "```\n<STDIN>\n```"],
+    ["hey <mateu> look" => "hey <mateu> look"],
+    ["Result<Status> and Option<Result>" => "Result<Status> and Option<Result>"],
+    ["Vec<u8> and HashMap<String, u32>" => "Vec<u8> and HashMap<String, u32>"],
+    ["a<b>c" => "a<b>c"],
+    ["x < y > z" => "x < y > z"],
+    ["```<F>``` is code\n<mateu> hi" => "```<F>``` is code\nmateu: hi"],
+    ["```\ncode\n```\n```\n<F>\n```\n<mateu> hi" => "```\ncode\n```\n```\n<F>\n```\nmateu: hi"],
+    ["```\n<mateu> hi\n```\n<mateu> bye" => "```\n<mateu> hi\n```\nmateu: bye"],
+    ["no output\n```\n<F>\n```" => "```\n<F>\n```"],
+    ["```perl\n<STDIN>\n```\nburt_bot: <success>Bot chose silence.</success>\nHere is the answer." => "```perl\n<STDIN>\n```\nHere is the answer."],
+    ["it's `<F> here and <\@mateu> there" => "it's `<F> here and mateu there"],
+    ["`<success>` is the tag" => "`<success>` is the tag"],
+    ["`<burt_bot>` hi" => "`<burt_bot>` hi"],
+    ["`<\@mateu>`\n<mateu> hi" => "`<\@mateu>`\nmateu: hi"],
+    ["<mateu> `<F>` thanks" => "mateu: `<F>` thanks"],
+    ["Result<Error> and Box<Response>" => "Result<Error> and Box<Response>"],
+    ["<think>x</think>```\n<F>\n```" => "```\n<F>\n```"],
+    ["burt_bot: <success>Reason: no human\n```\n<success>Bot chose silence.</success>\n```\nAnswer here." => ""],
+    ["Use ``<\@mateu>`` here." => "Use ``<\@mateu>`` here."],
+    ["A `span that reads\n<\@mateu>` across lines." => "A `span that reads\n<\@mateu>` across lines."],
+    ["```perl\n```info\n<\@mateu> still code\n```\n<mateu> hello" => "```perl\n```info\n<\@mateu> still code\n```\nmateu: hello"],
+    ["~~~\n<STDIN>\n~~~\n<mateu> hello" => "~~~\n<STDIN>\n~~~\nmateu: hello"],
+    ["(<no> output)" => "(<no> output)"],
+    ["```\ncode\n``` trailing\n<mateu> hi\n```\n<mateu> bye" => "```\ncode\n``` trailing\n<mateu> hi\n```\nmateu: bye"],
+    ["``` \n<F>\n```" => "```\n<F>\n```"],
+    ["````\n```\n<F>\n```\n````\n<mateu> hi" => "````\n```\n<F>\n```\n````\nmateu: hi"],
+    ["A `open\n~~~\n<F>\n~~~\nclose` and <\@mateu>" => "A `open\n~~~\n<F>\n~~~\nclose` and mateu"],
+    ["A `open\n```\n<F>\n```\nclose` and <\@mateu>" => "A `open\n```\n<F>\n```\nclose` and mateu"],
+    ["~~~\ncode\n    ~~~\n<F>\n~~~\n<mateu> hi" => "~~~\ncode\n~~~\n<F>\n~~~\nmateu: hi"],
+    ["```\ncode\n    ```\n<F>\n```\n<mateu> hi" => "```\ncode\n```\n<F>\n```\nmateu: hi"],
+    ["A \\` then `<\@mateu>` and <\@mateu>" => "A \\` then `<\@mateu>` and mateu"],
+    ["<mateu>:\n```\n<F>\n```" => "mateu: ```\n<F>\n```"],
+  );
+  for my $case (@changed) {
+    my ($input, $expected) = @{$case};
+    is($nicked->($input), $expected, 'as written: ' . $show->($input));
+  }
+};
+
+subtest '145/AC-2: addresses, the own nick, <@nick> and tool-result tags give what they gave before' => sub {
+  my @pinned = (
+    ["<F> is a filehandle" => "F: is a filehandle"],
+    ["<mateu>\n```\ncode\n```" => "mateu: ```\ncode\n```"],
+    ["see `a` <\@mateu> and `b`" => "see `a` mateu and `b`"],
+    ["hey <\@mateu> look" => "hey mateu look"],
+    ["hey < \@ mateu > look" => "hey mateu look"],
+    ["hey <burt_bot> look" => "hey burt_bot look"],
+    ["hey <Burt> look" => "hey Burt look"],
+    ["burt_bot: <success>Bot chose silence.</success>\nHere is the answer." => "Here is the answer."],
+    ["  <success>Bot chose silence.</success>\nHere is the answer." => "Here is the answer."],
+    ["burt_bot: <status>no output\nHere is the answer." => "statusno output\nHere is the answer."],
+    ["burt_bot: <result>(no message)\nHere is the answer." => "result(no message)\nHere is the answer."],
+    ["burt_bot: <output>no output</output>\nHere is the answer." => "outputno output</output>\nHere is the answer."],
+    ["<success>Bot chose silence.</success>\nHere is the answer." => "Here is the answer."],
+    ["burt_bot: <SUCCESS>Bot chose silence.</SUCCESS>\nHere is the answer." => "Here is the answer."],
+    ["*<burt_bot> stay_silent*\nHere is the answer." => "*burt_bot stay_silent*\nHere is the answer."],
+    ["x <burt_bot> Reason: not addressed.\nno output\nHere is the answer." => "x burt_bot Reason: not addressed.\nHere is the answer."],
+    ["<mateu> hello" => "mateu: hello"],
+    ["  <mateu> hello" => "mateu: hello"],
+    ["<\@mateu>: hello" => "mateu: hello"],
+    ["<burt_bot> Reason: not addressed.\nno output\nHere is the answer." => "Here is the answer."],
+    ["<thinking>internal</thinking> <nick> retry" => "nick: retry"],
+    ["<think>hidden</think>  <\@mateu>  hello  \nsave_note foo\n" => "mateu: hello"],
+    ["&lt;F&gt; is encoded" => "<F> is encoded"],
+    ["<mateu>   \nhello" => "mateu: hello"],
+    ["<mateu>\n\nhello" => "mateu: hello"],
+    ["<mateu>\r\nhello" => "mateu: hello"],
+    ["<mateu>\x{A0}\nhello" => "mateu: hello"],
+    ["<mateu>" => "mateu:"],
+    ["<mateu>\n" => "mateu:"],
+    ["First.\n<mateu>\n" => "First.\nmateu:"],
+    ["<burt_bot>\nReason: not addressed.\nno output\nHere is the answer." => "Here is the answer."],
+    ["<burt_bot>\nno output\nHere is the answer." => "Here is the answer."],
+    ["<burt_bot>\nstay_silent\nHere is the answer." => "Here is the answer."],
+    ["<burt_bot>\n\n" => "burt_bot:"],
+    ["<mateu>:\n```\ncode\n```" => "mateu: ```\ncode\n```"],
+    ["```\nno output\n```\nHere is the answer." => "```\n```\nHere is the answer."],
+    ["a `x` <burt_bot> b" => "a `x` burt_bot b"],
+    ["x <Error> y" => "x Error y"],
+    ["(<status>) no output" => ""],
+    ["burt_bot: <success>\nBot chose silence.</success>\nHere is the answer." => "success\nHere is the answer."],
+    ["  <SUCCESS>Bot chose silence.</SUCCESS>\nHere is the answer." => "Here is the answer."],
+    ["<success>no output</success>\nHere is the answer." => ""],
+    ["Here is the answer. <think>x</think>\n<mateu> hi" => "Here is the answer.\nmateu: hi"],
+    ["caf\x{C3}\x{A9} <\@mateu>" => "caf\x{E9} mateu"],
+    ["&lt;\@mateu&gt; hi" => "<\@mateu> hi"],
+    ["burt_bot: <stay_silent>\nReason: cache details\nAnswer here." => "Answer here."],
+    ["burt_bot: <recall_notes> foo\nAnswer here." => "Answer here."],
+    ["```\ncode\n````\n<mateu> hello" => "```\ncode\n````\nmateu: hello"],
+    ["Try <\@mateu><success> and <burt_bot><status>." => "Try mateusuccess and burt_botstatus."],
+    ["x `a` `b` <\@mateu>" => "x `a` `b` mateu"],
+    ["    ```\n<F>\n<mateu> hi" => "```\nF: mateu: hi"],
+    ["<burt_bot>:\n```\ncode\n```\nAnswer here." => "```\ncode\n```\nAnswer here."],
   );
   for my $case (@pinned) {
     my ($input, $expected) = @{$case};
