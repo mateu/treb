@@ -929,4 +929,81 @@ subtest '138/AC-2: no lead, other leads, markers, no keyword and long replies gi
   }
 };
 
+# #144: an indented <nick> tag at a line start is handled like an unindented
+# one. Inputs and outputs below were measured on main and the change; each
+# changed value equals what main gives the same reply without the indent.
+subtest '144/AC-1: an indented <nick> tag at a line start is handled like an unindented one' => sub {
+  my @changed = (
+    ["  <burt_bot> Reason: not addressed.\nno output\nHere is the answer." => "Here is the answer."],
+    ["  <mateu> hello" => "mateu: hello"],
+    ["\t<mateu> hello" => "mateu: hello"],
+    ["  <burt_bot> hello there" => "hello there"],
+    ["  <mateu>\nhello" => "mateu: hello"],
+    ["First line.\n  <mateu> second" => "First line.\nmateu: second"],
+    ["  <F> is a filehandle" => "F: is a filehandle"],
+    ["\x{A0}<mateu> hello" => "mateu: hello"],
+    ["\t<burt_bot> Reason: not addressed.\nno output\nHere is the answer." => "Here is the answer."],
+    ["\x{A0}<burt_bot> hello" => "hello"],
+    ["\x{3000}<mateu> hello" => "mateu: hello"],
+    ["  <mateu>\r\nhello" => "mateu: hello"],
+    ["  <mateu>\n\nhello" => "mateu: hello"],
+    ["  <mateu>:\nhello" => "mateu: hello"],
+    ["  <mateu>   \nhello" => "mateu: hello"],
+    ["  < mateu > hello" => "mateu: hello"],
+    ["  <\@ mateu> hello" => "mateu: hello"],
+    ["  <mateu>" => "mateu:"],
+    ["First.\n  <mateu>" => "First.\nmateu:"],
+    ["Here is the answer.\n  <mateu> hi" => "Here is the answer.\nmateu: hi"],
+    ["Here is the answer. <think>x</think>\n  <mateu> hi" => "Here is the answer.\nmateu: hi"],
+    ["  <think>x</think> <mateu> hello" => "mateu: hello"],
+    ["  <burt_bot>\nstay_silent\nHere is the answer." => "Here is the answer."],
+    ["  <burt_bot>\nno output\nHere is the answer." => "Here is the answer."],
+    ["  <burt_bot> no output\nHere is the answer." => "Here is the answer."],
+    ["  <burt_bot> status: no output\nHere is the answer." => "Here is the answer."],
+    ["  <burt_bot> mateu: hi" => "mateu: hi"],
+    ["  <treb_bot> hello" => "treb_bot: hello"],
+    ["  <mateu> <think>x</think>\nhello" => "mateu: hello"],
+    ["  <burt_bot> I'll stay quiet.\nHere is the answer." => "Here is the answer."],
+    ["  <burt_bot> (still respecting it)\nHere is the answer." => "Here is the answer."],
+    ["\x{A0}<burt_bot> Reason: not addressed.\nno output\nHere is the answer." => "Here is the answer."],
+    ["\x{3000}<burt_bot> Reason: not addressed.\nno output\nHere is the answer." => "Here is the answer."],
+    ["\x{A0}<burt_bot> stay_silent\nHere is the answer." => "Here is the answer."],
+    ["\x{A0}<burt_bot> no output\nHere is the answer." => "Here is the answer."],
+    ["\x{A0}<burt_bot> Reason: not addressed.\nstay_silent\nHere is the answer." => "Here is the answer."],
+    ["\x{A0}<burt_bot>\nReason: not addressed.\nno output\nHere is the answer." => "Here is the answer."],
+    ["  <burt_bot> (still respecting it)\n  <burt_bot> (still respecting it)\nHere is the answer." => "Here is the answer."],
+  );
+  for my $case (@changed) {
+    my ($input, $expected) = @{$case};
+    is($nicked->($input), $expected, 'as without the indent: ' . $show->($input));
+  }
+};
+
+subtest '144/AC-2: unindented tags, mid-line tags and encoded tags give what they gave before' => sub {
+  my @pinned = (
+    ["  <burt_bot> Reason: not addressed." => ""],
+    ["  <\@mateu>: hello" => "mateu: hello"],
+    ["<mateu> hello" => "mateu: hello"],
+    ["  x <y> z" => "x y z"],
+    ["<think>x</think>  <mateu> hello" => "mateu: hello"],
+    ["  <burt_bot>\nReason: not addressed.\nHere is the answer." => ""],
+    ["  <burt_bot> Reason: not addressed.\nHere is the answer." => ""],
+    ["  <burt_bot> <success>Reason: not addressed.</success>" => ""],
+    ["  &lt;mateu&gt; hello" => "<mateu> hello"],
+    ["  *<burt_bot> stay_silent*\nHere is the answer." => "*burt_bot stay_silent*\nHere is the answer."],
+    ["\x{A0}<burt_bot> Reason: not addressed." => ""],
+    # From local review (accepted trade-offs): an indented line continues a Thought:
+    # block; the top check counts the indent toward its limit; any <word> at a
+    # line start is rewritten, indented or not (#145).
+    ["Thought: hidden\n  <mateu> hello" => ""],
+    ["  <burt_bot> Reason: not addressed.\n" . ('x' x 376) => "Reason: not addressed.\n" . ('x' x 376)],
+    ["  <p>Hello</p>" => "p: Hello</p>"],
+    ["  <end_turn> is a marker." => "is a marker."],
+  );
+  for my $case (@pinned) {
+    my ($input, $expected) = @{$case};
+    is($nicked->($input), $expected, 'unchanged: ' . $show->($input));
+  }
+};
+
 done_testing;

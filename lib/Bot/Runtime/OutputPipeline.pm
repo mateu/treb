@@ -68,7 +68,9 @@ sub clean_ai_output {
   $text = repair_mojibake_text($text, \@repairs);
 
   my $before_markup = $text;
-  $text =~ s/^<\s*\@?\s*(\w+)\s*>:?\s*/$1: /mg;
+  # A <nick> tag at a line start, indented or not, becomes "nick: "; the indent
+  # goes too, so later steps see the same line as without it.
+  $text =~ s/^\h*<\s*\@?\s*(\w+)\s*>:?\s*/$1: /mg;
   $text =~ s/<\s*\@?\s*(\w+)\s*>/$1/g;
   # Tool-name lines, also with the bot's own nick in front. A printed
   # stay_silent line is a silence marker for the reason removal below.
