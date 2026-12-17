@@ -228,19 +228,22 @@ subtest '118/AC-11: a sequence ending in a space-like character at the end of a 
 };
 
 subtest '118/AC-12: repairs that HTML entities hid are logged in the same line' => sub {
+  # Only the repair lines: with CLEANUP_LOGGING=1 (as in burt.env) the real
+  # delegates also log each changed cleanup step to the same sink.
+  my $repairs = sub { [ grep { /^Cleanup\[repair_mojibake\]/ } @{ $_[0]{info} || [] } ] };
   my $bot = RealNormalizerBot->new;
   is(clean_ai_output(self => $bot, text => 'It exists because &#240;&#159;&#165;&#146; Cucumber'),
     "It exists because \x{1F952} Cucumber", 'repaired after entity decoding');
-  is_deeply($bot->{info}, ['Cleanup[repair_mojibake] repaired 1 sequence (UTF-8 read as Latin-1): U+00F0 U+009F U+00A5 U+0092 -> U+1F952 | tools this turn: none'],
+  is_deeply($repairs->($bot), ['Cleanup[repair_mojibake] repaired 1 sequence (UTF-8 read as Latin-1): U+00F0 U+009F U+00A5 U+0092 -> U+1F952 | tools this turn: none'],
     'and logged');
   my $both = RealNormalizerBot->new;
   is(clean_ai_output(self => $both, text => "caf\x{C3}\x{A9} or caf&#195;&#169;"), "caf\x{E9} or caf\x{E9}", 'raw and entity-hidden garbling together');
-  is(scalar @{ $both->{info} }, 1, 'one line for the reply');
-  like($both->{info}[0], qr/\brepaired 2 sequences\b/, 'counting both repairs');
+  is(scalar @{ $repairs->($both) }, 1, 'one line for the reply');
+  like($repairs->($both)[0], qr/\brepaired 2 sequences\b/, 'counting both repairs');
   my $mixed = RealNormalizerBot->new;
   is(clean_ai_output(self => $mixed, text => "$cucumber &#206;&#187;"), "\x{1F952} \x{3BB}",
     'a two-character letter that entities hid, next to a raw garbled emoji');
-  like($mixed->{info}[0] // '', qr/\brepaired 2 sequences\b/, 'both logged');
+  like($repairs->($mixed)[0] // '', qr/\brepaired 2 sequences\b/, 'both logged');
   is(clean_ai_output(self => RealNormalizerBot->new, text => $decoded->("voil&#195;\x{A0}")), "voil\x{E0}",
     'a lead that an entity hid, ending in a raw U+00A0 at the end of the reply');
 };
