@@ -139,8 +139,10 @@ sub _tool_specs {
         my ($tool, $tool_args) = @_;
         my $url = _trim($tool_args->{url});
         return $tool->text_result('URL is empty.') unless length $url;
-        my $line = $self->_summarize_url($url, $tool_args->{offset} // 0);
-        _log_tool_call(self => $self, message => "MCP summarize_url called => $url");
+        my $offset = $tool_args->{offset} // 0;
+        my $line = $self->_summarize_url($url, $offset);
+        # The offset tells paging through a long page apart from reading it again.
+        _log_tool_call(self => $self, message => "MCP summarize_url called => $url" . ($offset ? " (offset $offset)" : ''));
         return $tool->text_result($line);
       },
     },

@@ -135,6 +135,16 @@ is($tools{cpan_module}{code}->($tool, { name => '   ' }), 'Module name is requir
 is($tools{summarize_url}{code}->($tool, { url => '  https://example.com  ' }), 'summary:https://example.com', 'summarize_url delegates trimmed URL');
 is_deeply($bot->{urls}, ['https://example.com'], 'summary delegate captured URL');
 is($tools{summarize_url}{code}->($tool, { url => '   ' }), 'URL is empty.', 'summarize_url rejects empty URL');
+{
+    my $before = scalar @{ $bot->{infos} || [] };
+    $tools{summarize_url}{code}->($tool, { url => 'https://example.com/long', offset => 12000 });
+    $tools{summarize_url}{code}->($tool, { url => 'https://example.com/long' });
+    my @logged = @{ $bot->{infos} || [] }[$before .. $#{ $bot->{infos} || [] }];
+    is_deeply([grep { /summarize_url/ } @logged],
+      ['MCP summarize_url called => https://example.com/long (offset 12000)',
+       'MCP summarize_url called => https://example.com/long'],
+      'summarize_url logs a continuation offset, and nothing extra for the first page');
+}
 
 is($tools{search_web}{code}->($tool, { query => '  perl mcp  ' }), 'search:perl mcp:2', 'search_web delegates trimmed query with default limit');
 is_deeply($bot->{searches}[0], ['perl mcp', 2], 'search_web delegate captured defaulted search');
