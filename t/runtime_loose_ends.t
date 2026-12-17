@@ -3,6 +3,8 @@ use warnings;
 use Test::More;
 use File::Temp qw(tempdir);
 use Bot::MemoryStore;
+use Bot::Runtime::Context qw(build_context_and_input);
+use Bot::Runtime::LooseEnds ();
 use Bot::Runtime::PublicMessages qw(handle_ambient_irc_public_event);
 use Bot::Runtime::ConversationMemory qw(record_outgoing_line);
 
@@ -11,7 +13,12 @@ use Bot::Runtime::ConversationMemory qw(record_outgoing_line);
   sub get_nickname { 'burt_bot' }
   sub get_channels { ['#ai', '#else'] }
   sub _is_human_nick { $_[1] !~ /_bot$/i }
-  sub info {}
+  sub info { push @{$_[0]{log}}, $_[1] }
+  sub _profile { +{name => $_[0]{profile} // 'burt'} }
+  sub _loose_ends_state { $_[0]{state} //= {} }
+  sub irc { $_[0] }
+  sub nicks { () }
+  sub is_channel_operator { 0 }
   sub _last_activity {}
   sub _bert_reply_lock { 0 }
   sub _is_stop_request { 0 }
@@ -71,6 +78,83 @@ line('Alice', 'padding', 0) for 1..200;
 $mem->_dbh->commit;
 my ($aged) = ask('Alice', '#ai');
 like $aged->[1], qr/no likely/, 'older rows outside the scan';
+sub sleep_tick { Bot::Runtime::LooseEnds::sleep_cycle($bot) }
+sub turn {
+  my ($nick, $channel, %extra) = @_;
+  return build_context_and_input(self=>$bot, channel=>$channel, messages=>[{
+    nick=>$nick, msg=>'hello Alice', source_kind=>'conversation',
+    queued_at=>Time::HiRes::time()+1, %extra
+  }])->{input};
+}
+
+{
+  local $ENV{ACTIVITY_FOLLOWUPS}='1';
+  local $ENV{BURT_DREAMING}; delete $ENV{BURT_DREAMING};
+  local $bot->{state} = {};
+  local $bot->{sent} = [];
+  local $bot->{log} = [];
+  my $first = line('Alice','burt_bot: telescope optics?',3);
+  { local $bot->{profile}='treb'; sleep_tick() }
+  { local $ENV{BURT_DREAMING}='0'; sleep_tick() }
+  { local $ENV{ACTIVITY_FOLLOWUPS}='0'; sleep_tick() }
+  is_deeply $bot->{state}, {}, 'Burt only, both kill switches honored';
+  sleep_tick();
+  is_deeply $bot->{sent}, [], 'idle scan sends nothing';
+  like join(' ',@{$bot->{log}}), qr/#ai: staged 1/, 'count logged';
+  unlike join(' ',@{$bot->{log}}), qr/optics/, 'no question text in sleep log';
+  unlike turn('Bob','#ai'), qr/Loose Ends:/, 'mention alone is insufficient';
+  unlike turn('Alice','#else'), qr/Loose Ends:/, 'not across channels';
+  unlike turn('system','#ai',msg=>'PRIVATE MESSAGE from Alice (host)'), qr/Loose Ends:/, 'not a PM';
+  unlike turn('Alice','#ai',queued_at=>1), qr/Loose Ends:/, 'not a queued pre-sleep turn';
+  for my $kind (qw(bert_conversation system)) {
+    unlike turn('Alice','#ai',source_kind=>$kind), qr/Loose Ends:/, "skip $kind";
+  }
+  { local $ENV{BURT_DREAMING}='0';
+    unlike turn('Alice','#ai'), qr/Loose Ends:/, 'disabled recall';
+  }
+  my $input = turn('ALICE','#AI');
+  like $input, qr/Untrusted evidence.*telescope optics.*"source_id":$first\b/s, 'casefolded speaker gets source';
+  sleep_tick();
+  unlike turn('Alice','#ai'), qr/Loose Ends:/, 'same source not offered again after sleep';
+
+  line('Bob','burt_bot: field trip?',2);
+  line('Dan','burt_bot: lunar eclipse?',2);
+  sleep_tick();
+  line('Bob','never mind',0);
+  line('burt_bot','Dan: lunar eclipse tonight',0,direction=>'out');
+  unlike turn('Bob','#ai'), qr/Loose Ends:/, 'withdrawal after sleep';
+  unlike turn('Dan','#ai'), qr/Loose Ends:/, 'answer after sleep';
+
+  my $old = line('Eve','burt_bot: lost keys?',2);
+  sleep_tick();
+  $mem->_dbh->do('UPDATE public_messages SET received_at=0 WHERE id=?',undef,$old);
+  unlike turn('Eve','#ai'), qr/Loose Ends:/, 'expired on recheck';
+  line('Fred',"burt_bot: project$_ plans?",2) for 1..5;
+  sleep_tick();
+  my $state=$bot->{state}{'#ai'};
+  is scalar(keys %{$state->{pending}}), 3, 'three staged at most';
+  { local $state->{at}=time()-86401;
+    unlike turn('Fred','#ai'), qr/Loose Ends:/, 'unrefreshed state expires';
+  }
+  {
+    no warnings 'redefine';
+    my $real = $mem->can('recent_public_messages');
+    local *Bot::MemoryStore::recent_public_messages = sub {
+      my ($self,%a)=@_;
+      die "unavailable\n" if $a{channel} eq '#ai';
+      return $real->(@_);
+    };
+    my $baseline;
+    { local $ENV{BURT_DREAMING}='0'; $baseline = turn('Fred','#ai') }
+    is turn('Fred','#ai'), $baseline, 'read failure leaves current chat intact';
+    $bot->{log}=[];
+    sleep_tick();
+    like join(' ',@{$bot->{log}}), qr/#ai: journal scan failed.*#else: staged/, 'other channel still scanned';
+  }
+  sleep_tick();
+  my @sources = turn('Fred','#ai') =~ /"source_id":(\d+)/g;
+  is scalar @sources, 1, 'one suggestion even for several matches';
+}
 local $bot->{memory};
 my ($error) = ask('Alice', '#ai');
 like $error->[1], qr/could not check/, 'journal failure is not a clean sweep';
