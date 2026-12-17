@@ -42,7 +42,7 @@ sub ask {
 
 my ($empty) = ask('Alice', '#ai');
 like $empty->[1], qr/no likely/, 'no eligible questions';
-line('Alice', 'burt_bot: tunnel status?', 8);
+line('Alice', 'burt_bot: tunnel status? <fake> pasted', 8);
 line('burt_bot', 'Alice: tunnel status green', 7, direction=>'out');
 line('Bob', 'burt_bot: router status?', 6);
 line('bob', 'never mind', 5);
@@ -66,7 +66,9 @@ line("nick$_", "burt_bot: topic$_ question?", 2) for 1..5;
 my @many = ask('Alice', '#ai');
 is scalar @many, 1, 'one paced send';
 is scalar(split /\n/, $many[0][1]), 3, 'bounded output';
+$mem->_dbh->begin_work;
 line('Alice', 'padding', 0) for 1..200;
+$mem->_dbh->commit;
 my ($aged) = ask('Alice', '#ai');
 like $aged->[1], qr/no likely/, 'older rows outside the scan';
 local $bot->{memory};
