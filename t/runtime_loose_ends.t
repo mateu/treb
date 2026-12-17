@@ -19,7 +19,9 @@ use Bot::Runtime::ConversationMemory qw(record_outgoing_line);
   sub irc { $_[0] }
   sub nicks { () }
   sub is_channel_operator { 0 }
-  sub _last_activity {}
+  sub _last_activity { $_[0]{last} // 0 }
+  sub _processing { $_[0]{busy} }
+  sub _reminder_channels { $_[0]{joined} }
   sub _bert_reply_lock { 0 }
   sub _is_stop_request { 0 }
   sub memory { $_[0]{memory} }
@@ -93,6 +95,26 @@ sub turn {
   local $bot->{state} = {};
   local $bot->{sent} = [];
   local $bot->{log} = [];
+  line('Sam','burt_bot: what do you smell right now?',6);
+  line('burt_bot','Sam: honestly? nothing - no nose down here.',5,direction=>'out');
+  my ($digest) = ask('Sam','#ai');
+  like $digest->[1], qr/no likely/, 'direct rhetorical reply excluded from command';
+  $bot->{sent} = [];
+  {
+    no warnings 'redefine';
+    local $bot->{log} = [];
+    local $bot->{joined} = {'#ai'=>1};
+    my @alarms;
+    local *POE::Kernel::delay = sub { shift; push @alarms, [@_] };
+    { local $bot->{busy}=1; Bot::Runtime::LooseEnds::dream_tick($bot,1800) }
+    { local $bot->{last}=time(); Bot::Runtime::LooseEnds::dream_tick($bot,1800) }
+    { local $bot->{joined}={}; Bot::Runtime::LooseEnds::dream_tick($bot,1800) }
+    { local $ENV{BURT_DREAMING}='0'; Bot::Runtime::LooseEnds::arm_sleep($bot,1800) }
+    Bot::Runtime::LooseEnds::arm_sleep($bot,0);
+    is_deeply \@alarms, [['_dream_tick',1800],['_dream_tick',1800]],
+      'busy and active ticks rearm; disconnected, disabled and zero delay do not';
+    is_deeply $bot->{log}, [], 'skipped ticks do not scan';
+  }
   my $first = line('Alice','burt_bot: telescope optics?',3);
   { local $bot->{profile}='treb'; sleep_tick() }
   { local $ENV{BURT_DREAMING}='0'; sleep_tick() }
@@ -102,6 +124,7 @@ sub turn {
   is_deeply $bot->{sent}, [], 'idle scan sends nothing';
   like join(' ',@{$bot->{log}}), qr/#ai: staged 1/, 'count logged';
   unlike join(' ',@{$bot->{log}}), qr/optics/, 'no question text in sleep log';
+  unlike turn('Sam','#ai'), qr/Loose Ends:/, 'rhetorical reply excluded from sleep';
   unlike turn('Bob','#ai'), qr/Loose Ends:/, 'mention alone is insufficient';
   unlike turn('Alice','#else'), qr/Loose Ends:/, 'not across channels';
   unlike turn('system','#ai',msg=>'PRIVATE MESSAGE from Alice (host)'), qr/Loose Ends:/, 'not a PM';
