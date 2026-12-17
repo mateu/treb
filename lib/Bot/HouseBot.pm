@@ -337,12 +337,14 @@ event _reminder_tick => sub {
   Bot::Runtime::Reminders::poll($_[OBJECT]);
 };
 
+event _dream_tick => sub {
+  Bot::Runtime::LooseEnds::dream_tick($_[OBJECT], $IDLE_PING);
+};
+
 event _idle_check => sub {
   my ($self) = $_[OBJECT];
   my $idle_secs = time() - $self->_last_activity;
   if ($idle_secs >= $IDLE_PING && !$self->_processing) {
-    eval { Bot::Runtime::LooseEnds::sleep_cycle($self); 1 }
-      or $self->info('Loose Ends sleep unavailable');
     my $idle_mins = int($idle_secs / 60);
     $self->info("Idle ping after ${idle_mins}m");
     # Ping first channel only (idle is a global concept)
@@ -386,6 +388,7 @@ event irc_join => sub {
   my ($nick) = split /!/, $nickstr;
   if (irc_fold($nick) eq irc_fold($self->get_nickname)) {
     $self->_reminder_channels->{irc_fold($channel)} = 1;
+    Bot::Runtime::LooseEnds::arm_sleep($self, $IDLE_PING);
     Bot::Runtime::Reminders::poll($self);
   }
   Bot::Runtime::PresenceEvents::handle_irc_join(

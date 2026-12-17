@@ -37,6 +37,21 @@ sub sweep_of {
     is $r->{nudges}[0]{evidence}[0]{nick}, 'mateu', 'evidence carries the asker';
 }
 
+for my $case (
+    ['Alice: honestly? nothing - no nose down here.', 0],
+    ['ALICE, Frankly? It smells like coffee.', 0],
+    ['Alice: honestly?', 1],
+    ['Alice: honestly? do you mean the kitchen?', 1],
+    ['Alice: which room? I need more detail.', 1],
+    ['Bob: honestly? nothing - no nose down here.', 1],
+) {
+    my (undef, $r) = sweep_of(now => $T0 + 6 * 3600, journal => [
+        jline(0, 'Alice', 'burt_bot: what do you smell right now?'),
+        jline(1, 'burt_bot', $case->[0]),
+    ]);
+    is $r->{open}, $case->[1], "reply vs clarification: $case->[0]";
+}
+
 {
     my $d = Burt::Dream::LooseEnds->new(now => $T0);
     is $d->ingest('<mateu> burt_bot: do you dream?'), 1, 'untimestamped line parses';

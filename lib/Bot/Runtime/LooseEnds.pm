@@ -6,6 +6,7 @@ use Burt::Dream::LooseEnds;
 use Bot::Runtime::ConversationMemory qw(scoped_channel activity_enabled);
 use Bot::IRCIdentity qw(irc_fold);
 use Time::HiRes ();
+use POE::Kernel ();
 use JSON::PP ();
 
 sub is_command {
@@ -34,7 +35,23 @@ sub _enabled {
     && ($ENV{BURT_DREAMING} // '1') eq '1' && activity_enabled($self);
 }
 
-# Called only at the existing idle gate. No message text survives this scan.
+# Arm from self-JOIN, not the model startup path. POE delay replaces any
+# previous alarm of this name in this session (multiple channels/rejoins).
+sub arm_sleep {
+  my ($self, $interval) = @_;
+  return unless _enabled($self) && $interval >= 1;
+  POE::Kernel->delay(_dream_tick => $interval);
+}
+
+sub dream_tick {
+  my ($self, $interval) = @_;
+  return unless keys %{$self->_reminder_channels};
+  arm_sleep($self, $interval);
+  return if $self->_processing || time() - $self->_last_activity < $interval;
+  eval { sleep_cycle($self); 1 } or $self->info('Loose Ends sleep unavailable');
+}
+
+# No message text survives this scan.
 sub sleep_cycle {
   my ($self) = @_;
   return unless _enabled($self);

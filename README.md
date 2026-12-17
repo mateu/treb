@@ -264,7 +264,10 @@ and [OpenClaw Dreaming](https://docs.openclaw.ai/concepts/dreaming/):
 - **Light:** collect questions directed to Burt, deduplicating by speaker
   and topic words. Skip configured bot speakers.
 - **REM:** look after the latest ask for a likely reply from Burt or signs
-  the asker withdrew it or moved on. Nick and word matching are heuristics:
+  the asker withdrew it or moved on. An immediate reply addressed to the
+  asker with “honestly?” or “frankly?” followed by a statement counts as a
+  reply, not proof the asker was satisfied. A bare opener or follow-up
+  question doesn't count. Nick and word matching are heuristics:
   an unrelated reply can hide a question; another human may have answered it.
 - **Deep:** rank by recency and topic activity. Skip questions younger than
   an hour, older than 21 days or below the score threshold. Return evidence
@@ -272,10 +275,12 @@ and [OpenClaw Dreaming](https://docs.openclaw.ai/concepts/dreaming/):
 
 ### Burt's sleep cycle
 
-On an existing global idle check (default every 30 minutes), if the bot
-has been quiet for at least IDLE_PING seconds and is not processing a turn,
-Burt stages up to three Loose Ends per configured channel. This scan runs
-locally and silently. The existing independent idle ping is unchanged.
+When Burt joins a channel, he starts or resets one silent timer, independent
+of model initialization and the conversational idle ping. Every `IDLE_PING`
+seconds (default 1800; values below 1 disable the scan timer), if the bot
+has been quiet globally for at least that long and is not processing a turn,
+Burt stages up to three Loose Ends per configured channel. This local scan
+does not prompt the model or send messages.
 Set `BURT_DREAMING=0` to disable automatic scans without changing the
 command. `ACTIVITY_FOLLOWUPS=0` also disables them.
 

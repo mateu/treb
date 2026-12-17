@@ -1015,6 +1015,10 @@ async def main() -> int:
         burt_env = build_bot_env(BURT_NICK, DEFAULT_CHANNEL, irc_host, irc_port, run_dir / "burt-harness.sqlite", cfg)
         treb_env = build_bot_env(TREB_NICK, DEFAULT_CHANNEL, irc_host, irc_port, run_dir / "treb-harness.sqlite", cfg)
 
+        if cfg.mode == HARNESS_MODE_DETERMINISTIC and cfg.scenario == SCENARIO_BASELINE:
+            # Exercise recurring quiet scans during the existing silent tail.
+            burt_env.update(IDLE_PING="2", BURT_DREAMING="1", ACTIVITY_FOLLOWUPS="1")
+
         burt_fh = burt_log.open("wb")
         treb_fh = treb_log.open("wb")
         perl_home = os.environ.get("HOME", "")

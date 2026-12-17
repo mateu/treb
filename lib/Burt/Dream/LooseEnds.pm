@@ -182,7 +182,8 @@ sub _phase_rem {
 
             my $need = @{ $loop->{words} } >= 2 ? 2 : 1;
             if ($l->{nick} eq $self->{me}
-                && !$self->_is_question($text)
+                && (!$self->_is_question($text)
+                    || ($i == $start && $self->_rhetorical_reply($text, $loop->{nick})))
                 && ($self->_addresses($text, $loop->{nick})
                     || _overlap($words, $loop->{words}) >= $need)) {
                 $loop->{resolution}  = 'answered';
@@ -308,6 +309,15 @@ sub _content {
         $seen{$w} = 1;
     }
     return [ sort keys %seen ];
+}
+
+# Evidence of a reply, not a judgment that it was satisfactory. Only
+# relax the question veto for a direct opener followed by a statement.
+sub _rhetorical_reply {
+    my ($self, $text, $nick) = @_;
+    return 0 unless $text =~ /\A\s*\Q$nick\E\s*[:,]\s*(?:honestly|frankly)\?\s+(.+)/i;
+    my $rest = $1;
+    return $rest =~ /\p{L}/ && !$self->_is_question($rest);
 }
 
 sub _is_question {

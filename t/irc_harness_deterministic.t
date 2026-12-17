@@ -37,6 +37,11 @@ is($rc, 0, 'deterministic IRC harness exits cleanly');
 
 # Exercise the real IRC event wiring, not just the observer helper in isolation.
 if ($rc == 0 && $run_dir) {
+    open my $bfh, '<', "$run_dir/burt.log" or die "burt.log: $!";
+    my @scans = grep { /\[info\] Loose Ends sleep #lab: staged \d+\s*$/ } <$bfh>;
+    close $bfh;
+    cmp_ok(scalar @scans, '>=', 2, 'real Burt joins and repeatedly scans at idle');
+
     require DBI;
     for my $bot (qw(burt treb)) {
         my $db="$run_dir/$bot-harness.sqlite";
