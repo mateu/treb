@@ -102,7 +102,10 @@ class RejectionAuditTests(unittest.TestCase):
                     json.dumps(self.req | {'argv': ['SECRET_COMMAND']}).encode()+b'\n']:
             before = len(self.records())
             response=self.wire(raw)
-            self.assertEqual(set(response), {'rejection_schema','code','message','action','disposition','reconciliation','repeat_count'})
+            # An optional reason is the audited broker text, never request bytes (#158).
+            self.assertEqual(set(response) - {'reason'}, {'rejection_schema','code','message','action','disposition','reconciliation','repeat_count'})
+            if 'reason' in response:
+                self.assertEqual(response['reason'], self.records()[-1]['reason'])
             self.assertEqual(response['rejection_schema'], 1)
             self.assertNotIn('SECRET', json.dumps(response))
             self.assertEqual(len(self.records()), before+1)
