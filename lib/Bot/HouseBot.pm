@@ -52,6 +52,7 @@ use Bot::Runtime::MethodDelegates ();
 use Bot::Runtime::PresenceEvents ();
 use Bot::Runtime::ConnectionEvents ();
 use Bot::Runtime::PublicMessages ();
+use Bot::Runtime::LooseEnds ();
 use Bot::Runtime::ConversationMemory ();
 use Bot::Runtime::Reminders ();
 use Bot::IRCIdentity qw(irc_fold);
@@ -130,6 +131,10 @@ has _raider_channel_histories => (
   is => 'rw', traits => ['NoGetopt'],
   default => sub { { entries => {}, tick => 0 } },
 );
+has _loose_ends_state => (
+  is => 'ro', traits => ['NoGetopt'], default => sub { {} },
+);
+
 has _msg_buffer => (
   is => 'rw', traits => ['NoGetopt'],
   default => sub { {} },  # { channel => [messages] }
@@ -336,6 +341,8 @@ event _idle_check => sub {
   my ($self) = $_[OBJECT];
   my $idle_secs = time() - $self->_last_activity;
   if ($idle_secs >= $IDLE_PING && !$self->_processing) {
+    eval { Bot::Runtime::LooseEnds::sleep_cycle($self); 1 }
+      or $self->info('Loose Ends sleep unavailable');
     my $idle_mins = int($idle_secs / 60);
     $self->info("Idle ping after ${idle_mins}m");
     # Ping first channel only (idle is a global concept)

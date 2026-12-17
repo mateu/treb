@@ -270,6 +270,24 @@ and [OpenClaw Dreaming](https://docs.openclaw.ai/concepts/dreaming/):
   an hour, older than 21 days or below the score threshold. Return evidence
   for people to review rather than promoting guesses to permanent memory.
 
+### Burt's sleep cycle
+
+On an existing global idle check (default every 30 minutes), if the bot
+has been quiet for at least IDLE_PING seconds and is not processing a turn,
+Burt stages up to three Loose Ends per configured channel. This scan runs
+locally and silently. The existing independent idle ping is unchanged.
+Set `BURT_DREAMING=0` to disable automatic scans without changing the
+command. `ACTIVITY_FOLLOWUPS=0` also disables them.
+
+When an asker's next public message passes the normal conversation gates,
+Burt rechecks the journal and can consider one still-open question in that
+turn. The quoted excerpt is evidence, not a request to act. No additional
+turn, automatic reply, JOIN notification or activity watch is created.
+Matching is by IRC nickname, not verified identity. Staging expires in 24h
+unless refreshed. Only source IDs, folded nicks and timing are kept in
+process; the same source is offered once per process while in the window.
+Restarting forgets that suppression. Ordinary chat history still applies.
+
 ### Open-question ledger
 
 Tools: `create_question`, `list_questions`, and `update_question`.
