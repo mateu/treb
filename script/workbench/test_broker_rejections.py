@@ -87,6 +87,35 @@ class RecordRejectionAuditTests(unittest.TestCase):
         self.assertEqual(self.records()[-2]['reason'], 'invalid requester identity')
         self.assertEqual(self.records()[-1]['reason'], 'unclassified broker error')
 
+    # #158: the model gets the same broker-authored reason the audit records.
+    def test_reason_returned_for_audited_broker_text(self):
+        cases = [
+            BrokerRejection('use ref/path with repo, or branch/project without repo'),
+            ValueError('use safe relative text paths; no hidden files, traversal or NUL'),
+            ValueError('use flat ASCII filenames and text without NUL'),
+            ValueError('job not found in this request'),
+        ]
+        for exc in cases:
+            with self.subTest(message=str(exc)):
+                result = self.b.record_rejection(self.req, exc)
+                self.assertEqual(result['reason'], str(exc))
+                self.assertEqual(self.records()[-1]['reason'], str(exc))
+                self.assertEqual(result['message'], 'request rejected by Workbench policy')
+                self.assertEqual(result['code'], 'invalid_request')
+
+    def test_job_inspect_of_a_foreign_job_returns_its_reason(self):
+        req = self.req | dict(action='job_inspect', id='0' * 32)
+        with self.assertRaises(BrokerRejection) as ctx:
+            self.b.handle(req)
+        self.assertEqual(ctx.exception.rejection['reason'], 'saved job not found in this request')
+        self.assertEqual(self.records()[-1]['reason'], 'saved job not found in this request')
+
+    def test_no_reason_for_unclassified_text(self):
+        result = self.b.record_rejection(self.req, ValueError('SECRET_SOURCE /credential/token'))
+        self.assertNotIn('reason', result)
+        self.assertNotIn('SECRET', json.dumps(result))
+        self.assertEqual(self.records()[-1]['reason'], 'unclassified broker error')
+
     def test_plain_valueerror_with_secret_like_text_stays_unclassified(self):
         # Mirrors existing test_bounded_retention_and_untrusted_errors (untouched).
         self.b.record_rejection(self.req, ValueError('SECRET_SOURCE /credential/token'))

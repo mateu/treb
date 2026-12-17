@@ -624,6 +624,12 @@ class Broker:
                   'action': action, 'disposition': disposition,
                   'reconciliation': 'required' if uncertain else None,
                   'repeat_count': min(repeated, REPEAT_REJECTION_LIMIT)}
+        # The model sees the same broker-authored reason the operator audit
+        # records verbatim (SAFE_REASONS or a BrokerRejection, never caller
+        # bytes), so it can correct a refused request instead of retrying blind.
+        # code/message/disposition stay as they were.
+        if reason == message and (message in SAFE_REASONS or isinstance(exc, BrokerRejection)):
+            result['reason'] = message
         # D3: burt sees why an InputSizeError or file-count refusal fired,
         # without changing code/message/disposition or the stored audit reason.
         if isinstance(exc, InputSizeError):
@@ -671,7 +677,8 @@ class Broker:
     def load_job(self, req, job_id, error='job not found in this request'):
         job = self.db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
         if not job or not self.resource_scope_authorized(req, job['scope'], req['channel'], req['network']):
-            raise ValueError(error)
+            # Every caller passes a fixed broker string, so it may reach the model.
+            raise BrokerRejection(error)
         return job
 
     def task_job_rows(self, task_id):
