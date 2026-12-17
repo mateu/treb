@@ -1198,4 +1198,26 @@ subtest '148/AC-2: code, other <|...|> text and plain replies give what they gav
   }
 };
 
+# #154: code spans are found in one pass over the backtick runs. These pin
+# main's spans for the edge cases (values measured on main, d2514b4).
+subtest '154/AC-2: code spans are the same as before' => sub {
+  my @pinned = (
+    ['`<@mateu>` and ``<@mateu>`` and <@mateu>' => '`<@mateu>` and ``<@mateu>`` and mateu'],
+    # A run after a backslash doesn't open a span, but it may close one.
+    ['\`<@mateu>` <@mateu>`' => '\`mateu` <@mateu>`'],
+    ['`a\` <@mateu>' => '`a\` mateu'],
+    # A run pairs only with the next run of exactly its length.
+    ['`` a ` <@mateu> b ``` <@mateu>' => '`` a ` mateu b ``` mateu'],
+    ['``x`` `y` ``z`` <@mateu>' => '``x`` `y` ``z`` mateu'],
+    # A span may cross a line break.
+    ["`a\n<mateu> b` <\@mateu>" => "`a\n<mateu> b` mateu"],
+    # Runs of rising length have no partner, so they stay as text.
+    [join('', map { ('`' x $_) . ' <@mateu> ' } 1 .. 12) => join(' ', map { ('`' x $_) . ' mateu' } 1 .. 12)],
+  );
+  for my $case (@pinned) {
+    my ($input, $expected) = @{$case};
+    is($nicked->($input), $expected, 'unchanged: ' . $show->($input));
+  }
+};
+
 done_testing;

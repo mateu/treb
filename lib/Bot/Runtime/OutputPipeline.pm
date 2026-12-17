@@ -198,12 +198,43 @@ sub _with_code_set_aside {
     }
     $out .= substr($text, pos($text) // 0);
     $text = $out;
-    $text =~ s{(?<![`\\])(`+)(?!`)(.+?)(?<!`)\1(?!`)}{push @code, "$1$2$1"; "\x{E000}" . $#code . "\x{E001}"}gse;
+    $text = _set_spans_aside($text, \@code);
   }
   $text = $edit->($text);
   # A fence inside a span comes back with the span, so restore until none are left.
   1 while $protect && $text =~ s/[\x{E000}\x{E002}](\d+)[\x{E001}\x{E003}]/$code[$1]/g;
   return $text;
+}
+
+# Code spans: a run of backticks, not after a backslash, closed by the next run
+# of exactly the same length (one after a backslash may close). Runs inside a
+# span are part of it; a run with no partner stays as text. Each span goes to
+# @$code and leaves a placeholder. One pass over the runs, so a reply full of
+# unmatched runs costs no more than any other.
+sub _set_spans_aside {
+  my ($text, $code) = @_;
+  return $text unless $text =~ /`[^`]/;
+  my (@start, @length, %by_length);
+  while ($text =~ /`+/g) {
+    push @start, $-[0];
+    push @length, $+[0] - $-[0];
+    push @{ $by_length{ $length[-1] } }, $#start;
+  }
+  my %next;    # run index => index of the next run of the same length
+  for my $list (values %by_length) {
+    $next{ $list->[$_] } = $list->[$_ + 1] for 0 .. $#$list - 1;
+  }
+  my ($out, $done) = ('', 0);
+  for my $i (0 .. $#start) {
+    my $partner = $next{$i};
+    next if !defined $partner || $start[$i] < $done
+      || ($start[$i] && substr($text, $start[$i] - 1, 1) eq '\\');
+    my $end = $start[$partner] + $length[$i];
+    push @$code, substr($text, $start[$i], $end - $start[$i]);
+    $out .= substr($text, $done, $start[$i] - $done) . "\x{E000}" . $#$code . "\x{E001}";
+    $done = $end;
+  }
+  return $out . substr($text, $done);
 }
 
 # A tool call printed as text instead of made (<|function=stay_silent|>{...}|>,
