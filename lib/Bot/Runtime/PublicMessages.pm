@@ -7,6 +7,7 @@ use Exporter 'import';
 our @EXPORT_OK = qw(handle_standard_irc_public_event handle_ambient_irc_public_event);
 
 use Bot::Runtime::UtilityCommands ();
+use Bot::Runtime::LooseEnds ();
 
 sub _resolve_direct_address {
   my (%args) = @_;
@@ -181,6 +182,11 @@ sub handle_ambient_irc_public_event {
     userhost   => $userhost,
   )) {
     return 1;
+  }
+
+  if (Bot::Runtime::LooseEnds::is_command($self->get_nickname, $msg)) {
+    return 1 unless $self->_is_human_nick($nick);
+    return Bot::Runtime::LooseEnds::reply($self, $channel);
   }
 
   my $speaker_is_filtered_bot = $self->_is_filtered_bot_nick($nick);

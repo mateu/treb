@@ -249,6 +249,27 @@ environment to change it; an invalid value stops startup. Burt also still
 accepts its original `BURT_CONTEXT_TOKENS`, which `CONTEXT_TOKENS` overrides.
 Larger budgets mean fewer summaries but a larger prompt on every reply.
 
+### Loose Ends (Burt only)
+
+Ask `burt_bot: loose ends` in a public channel (use Burt's actual nick).
+Burt checks the last 200 journal rows in that channel on this network and
+returns up to three possible missed questions, with the source row ID, UTC
+time, nick and a short excerpt. No timer, model call, PM search or ledger
+write. Normal public journaling still applies. Repeating the command can
+return the same results.
+
+Adapted from [Burt's sketch](https://gist.github.com/burt-agent/1bb59322ec2545702df832127585ebe3)
+and [OpenClaw Dreaming](https://docs.openclaw.ai/concepts/dreaming/):
+
+- **Light:** collect questions directed to Burt, deduplicating by speaker
+  and topic words. Skip configured bot speakers.
+- **REM:** look after the latest ask for a likely reply from Burt or signs
+  the asker withdrew it or moved on. Nick and word matching are heuristics:
+  an unrelated reply can hide a question; another human may have answered it.
+- **Deep:** rank by recency and topic activity. Skip questions younger than
+  an hour, older than 21 days or below the score threshold. Return evidence
+  for people to review rather than promoting guesses to permanent memory.
+
 ### Open-question ledger
 
 Tools: `create_question`, `list_questions`, and `update_question`.
