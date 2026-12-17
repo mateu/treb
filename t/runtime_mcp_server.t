@@ -121,6 +121,11 @@ for my $name (qw(
     ok($tools{$name}, "$name tool registered");
 }
 
+# The reply cleanup's own list of tool names must stay real tools.
+require Bot::Runtime::OutputPipeline;
+ok($tools{$_}, "$_ in OutputPipeline's tool names is a registered tool")
+  for @Bot::Runtime::OutputPipeline::ECHOED_TOOL_NAMES;
+
 is($tools{stay_silent}{code}->($tool, { reason => 'n/a' }), '__SILENT__', 'stay_silent emits sentinel');
 
 is($tools{cpan_module}{code}->($tool, { name => '  Moo  ' }), 'cpan:module:Moo', 'cpan_module delegates trimmed name');
