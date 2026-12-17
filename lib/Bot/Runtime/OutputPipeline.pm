@@ -8,6 +8,16 @@ use Bot::OutputCleanup qw(normalize_silence_intent_text is_silence_intent_output
 
 our @EXPORT_OK = qw(clean_ai_output);
 
+# Tool names whose printed lines and <tags> the cleanup removes or reads. Kept
+# to these on purpose: the registered tools (Bot::Runtime::MCPServer,
+# Bot::Runtime::Reminders) include more, and adding one here changes what goes
+# out. t/runtime_output_pipeline.t checks each is still a registered tool.
+our @ECHOED_TOOL_NAMES = qw(
+  save_note recall_notes update_note delete_note recall_history stay_silent
+  set_alarm list_alarms cancel_alarm whois send_private_message
+);
+my $tool_names = join '|', @ECHOED_TOOL_NAMES;
+
 sub clean_ai_output {
   my (%args) = @_;
   my $self = $args{self} or die 'clean_ai_output requires self';
@@ -68,18 +78,17 @@ sub clean_ai_output {
   $text = repair_mojibake_text($text, \@repairs);
 
   my $before_markup = $text;
-  # Angle-bracket tags. A <nick> tag at a line start, indented or not, is an
-  # IRC-style address and becomes "nick: " (the indent goes too). Mid-line,
-  # only <@nick>, the bot's own nick, and a tool-name or tool-result tag not
-  # glued to a word (<stay_silent>, <success>, <output>... which later steps
-  # read) lose their brackets, so code and text such as $d=<F>, <STDIN>,
-  # Map<String> or Result<Status> go out as written. Code fences and code spans
-  # (CommonMark-style) are set aside first and put back unchanged.
-  $text = _rewrite_tags_outside_code($text, $nick_re);
+  # Printed tool calls and angle-bracket tags, with code fences and code spans
+  # (CommonMark-style) set aside first and put back unchanged.
+  $text = _with_code_set_aside($text, sub {
+    my ($prose) = @_;
+    $prose = _strip_printed_tool_calls($prose);
+    return _rewrite_nick_tags($prose, $nick_re);
+  });
   # Tool-name lines, also with the bot's own nick in front. A printed
   # stay_silent line is a silence marker for the reason removal below.
   my $silence_tool_line = $text =~ /^\*?\s*${tool_lead}stay_silent\b/m;
-  $text =~ s/^\*?\s*${tool_lead}(save_note|recall_notes|update_note|delete_note|recall_history|stay_silent|set_alarm|list_alarms|cancel_alarm|whois|send_private_message)\b[^\n]*\n?//mg;
+  $text =~ s/^\*?\s*${tool_lead}(?:$tool_names)\b[^\n]*\n?//mg;
   $text =~ s/^\s*end_turn:\s*\n?//img;
   $text =~ s/^\s*System\s*\(untrusted\)\s*:\s*\[You were silent\. No response was needed\.\]\s*\n?//img;
   $text =~ s/^\s*System\s*\(untrusted\)\s*:\s*No response needed\.\s*\n?//img;
@@ -155,11 +164,11 @@ sub clean_ai_output {
 # Fenced code blocks (``` or ~~~ indented at most three spaces, closed by a run
 # of the same character at least as long, or the end of the reply) and code
 # spans (a run of backticks, not after a backslash, closed by a run of the same
-# length) are replaced by placeholders, the tag rules run on
-# the rest, and the code goes back unchanged. A reply that already contains the
-# placeholder characters is rewritten without setting code aside.
-sub _rewrite_tags_outside_code {
-  my ($text, $nick_re) = @_;
+# length) are replaced by placeholders, $edit runs on the rest, and the code
+# goes back unchanged. A reply that already contains the placeholder characters
+# is edited without setting code aside.
+sub _with_code_set_aside {
+  my ($text, $edit) = @_;
   my @code;
   my $protect = $text !~ /[\x{E000}-\x{E003}]/;
   if ($protect) {
@@ -191,23 +200,52 @@ sub _rewrite_tags_outside_code {
     $text = $out;
     $text =~ s{(?<![`\\])(`+)(?!`)(.+?)(?<!`)\1(?!`)}{push @code, "$1$2$1"; "\x{E000}" . $#code . "\x{E001}"}gse;
   }
-  # A tool call printed as text instead of made (<|function=stay_silent|>{...}|>,
-  # <function=save_note>{...}</function>). Its arguments, a JSON object or with
-  # none the rest of the line, never go out; the closer may be missing. Only
-  # addresses or a label ("mateu: ", "burt_bot: ", "status: ") before it on its
-  # line go with it, as they do with a silence marker. A printed stay_silent
-  # call becomes a stay_silent line of its own, which the tool-name line
-  # removal below reads as a silence marker; any other printed call goes.
-  my $json = qr/(?<obj>\{(?:[^{}"]++|"(?:[^"\\]++|\\.)*+"|(?&obj))*+\})/s;
-  $text =~ s{(^[ \t]*(?:[^\s:,<]+[ \t]*[:,][ \t]*)*)?<\|?\s*(?i:function)\s*=\s*(\w+)\s*\|?>(?:\s*$json\s*(?:<\|?\s*/\s*(?i:function)\s*\|?>|\|>)?|[^\n]*)\h*}
-            {lc($2) eq 'stay_silent' ? (defined $1 ? '' : "\n") . "stay_silent\n" : ''}gme;
-  $text =~ s/^\h*<\s*\@?\s*(\w+)\s*>:?\s*/$1: /mg;
-  my $own = length $nick_re ? qr/(?i:$nick_re)/ : qr/(?!)/;
-  my $echo = qr/(?i:success|status|result|output|error|response|save_note|recall_notes|update_note|delete_note|recall_history|stay_silent|set_alarm|list_alarms|cancel_alarm|whois|send_private_message)/;
-  $text =~ s/<\s*\@\s*(\w+)\s*>|<\s*($own)\s*>|(?<!\w)<\s*($echo)\s*>/$1 \/\/ $2 \/\/ $3/ge;
+  $text = $edit->($text);
   # A fence inside a span comes back with the span, so restore until none are left.
   1 while $protect && $text =~ s/[\x{E000}\x{E002}](\d+)[\x{E001}\x{E003}]/$code[$1]/g;
   return $text;
 }
 
+# A tool call printed as text instead of made (<|function=stay_silent|>{...}|>,
+# <function=save_note>{...}</function>). Its arguments, a JSON object or with
+# none the rest of the line, never go out; the closer may be missing. Only
+# addresses or a label ("mateu: ", "burt_bot: ", "status: ") before it on its
+# line go with it, as they do with a silence marker. A printed stay_silent call
+# becomes a stay_silent line of its own, which the tool-name line removal in
+# clean_ai_output reads as a silence marker; any other printed call goes.
+my $json_object = qr/(?<obj>\{(?:[^{}"]++|"(?:[^"\\]++|\\.)*+"|(?&obj))*+\})/s;
+my $printed_tool_call = qr{
+  (                                        # 1: addresses or a label alone before it
+    ^[ \t]* (?: [^\s:,<]+ [ \t]* [:,] [ \t]* )*
+  )?
+  <\|? \s* (?i:function) \s* = \s* (\w+) \s* \|?>   # 2: <|function=NAME|> or <function=NAME>
+  (?:
+    \s* $json_object \s*                   # arguments as a JSON object
+    (?: <\|? \s* / \s* (?i:function) \s* \|?> | \|> )?   # optional closer
+  | [^\n]*                                 # or no object: the rest of the line
+  )
+  \h*
+}mx;
+
+sub _strip_printed_tool_calls {
+  my ($text) = @_;
+  $text =~ s{$printed_tool_call}{lc($2) eq 'stay_silent' ? (defined $1 ? '' : "\n") . "stay_silent\n" : ''}ge;
+  return $text;
+}
+
+# Angle-bracket tags. A <nick> tag at a line start, indented or not, is an
+# IRC-style address and becomes "nick: " (the indent goes too). Mid-line, only
+# <@nick>, the bot's own nick, and a tool-name or tool-result tag not glued to
+# a word (<stay_silent>, <success>, <output>... which later steps read) lose
+# their brackets, so text such as $d=<F>, <STDIN>, Map<String> or
+# Result<Status> goes out as written.
+my $tool_result_words = 'success|status|result|output|error|response';
+sub _rewrite_nick_tags {
+  my ($text, $nick_re) = @_;
+  $text =~ s/^\h*<\s*\@?\s*(\w+)\s*>:?\s*/$1: /mg;
+  my $own = length $nick_re ? qr/(?i:$nick_re)/ : qr/(?!)/;
+  my $echo = qr/(?i:$tool_result_words|$tool_names)/;
+  $text =~ s/<\s*\@\s*(\w+)\s*>|<\s*($own)\s*>|(?<!\w)<\s*($echo)\s*>/$1 \/\/ $2 \/\/ $3/ge;
+  return $text;
+}
 1;
