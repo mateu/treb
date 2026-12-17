@@ -1131,4 +1131,68 @@ subtest '145/AC-2: addresses, the own nick, <@nick> and tool-result tags give wh
   }
 };
 
+# #148: a tool call printed as text (<|function=stay_silent|>{...}|>) never
+# reaches IRC. Inputs and outputs were measured on main and the change.
+my @leaked_148 = (
+  q{<|function=stay_silent|>{"reason": "mateu's 'all good here, how about for you?' answers phschafft's earlier 'all good?' - it's a human-to-human exchange, not addressed to me."}|>},
+  q{<|function=stay_silent|>{"reason": "phschafft's SIRTX update is a general channel share aimed at the room (mateu), not addressed to me; his earlier welcome to comment was for the roll-call exchange, which I already answered."}|>},
+);
+
+subtest '148/AC-1: a printed tool call goes, and a printed stay_silent call counts as silence' => sub {
+  my @changed = (
+    (map { [$_ => ''] } @leaked_148),
+    [qq{<|function=stay_silent|>{"reason": "not addressed"}|>\n$answer} => $answer],
+    [qq{$answer <|function=stay_silent|>{"reason": "banter"}|>} => $answer],
+    [qq{<|function=stay_silent|>{\n  "reason": "human-to-human exchange"\n}|>} => ''],
+    [q{<|function=stay_silent|>{"reason": "not addressed"}} => ''],
+    [q{<|function=stay_silent|>} => ''],
+    [qq{<|function=stay_silent|>\n$answer} => $answer],
+    [q{burt_bot: <|function=stay_silent|>{"reason": "not addressed"}|>} => ''],
+    [q{status: <|function=stay_silent|>{"reason": "x"}|>} => ''],
+    [q{mateu: <|function=stay_silent|>{"reason": "x"}|>} => ''],
+    [q{<function=stay_silent>{"reason": "not addressed"}</function>} => ''],
+    [q{<|function=stay_silent|>{"reason": "x"}<|/function|>} => ''],
+    [q{<| function = Stay_Silent |>{"reason": "x"}|>} => ''],
+    [q{<|FUNCTION=stay_silent|>{"reason": "x"}|>} => ''],
+    [qq{<|function=save_note|>{"nick": "mateu", "content": "likes SIRTX"}|>\n$answer} => $answer],
+    [qq{<|function=search_web|>{"query": "SIRTX"}|>\n$answer} => $answer],
+    # Beside a Reason: line, which goes with it as beside a printed stay_silent line.
+    [qq{<|function=stay_silent|>{"reason": "x"}|>\n$reason} => ''],
+    [qq{<|function=stay_silent|>{"reason": "x"}|>\n$reason\n$answer} => $answer],
+    [qq{burt_bot: $reason\n<|function=stay_silent|>{"reason": "x"}|>\n$answer} => $answer],
+    # Two calls on one line; a call without a closer must not run on to a later one.
+    [qq{<|function=recall_notes|>{"nick": "mateu"}|><|function=stay_silent|>{"reason": "x"}|>\n$answer} => $answer],
+    [qq{<|function=stay_silent|>{"reason": "x"}\n$answer\n<|function=save_note|>{"nick": "mateu", "content": "y"}|>} => $answer],
+    # Braces, |> and escapes inside JSON strings.
+    [qq~<|function=stay_silent|>{"reason": "he said {hi} |> ok \\" }"}|>\n$answer~ => $answer],
+    # Neighbouring steps before it.
+    [qq{Thought: thinking\n<|function=stay_silent|>{"reason": "x"}|>} => ''],
+    [q{<think>hmm</think><|function=stay_silent|>{"reason": "x"}|>} => ''],
+    [qq{no output\n<|function=stay_silent|>{"reason": "x"}|>} => ''],
+    [q{  <|function=stay_silent|>{"reason": "x"}|>} => ''],
+    [qq{<|function=stay_silent|>{"reason": "x"}|>\r\n$answer} => $answer],
+  );
+  for my $case (@changed) {
+    my ($input, $expected) = @{$case};
+    is($nicked->($input), $expected, 'stripped: ' . $show->($input));
+  }
+};
+
+subtest '148/AC-2: code, other <|...|> text and plain replies give what they gave before' => sub {
+  my @pinned = (
+    [q{GLM sometimes prints `<|function=stay_silent|>{...}|>` instead of calling the tool.}
+      => q{GLM sometimes prints `<|function=stay_silent|>{...}|>` instead of calling the tool.}],
+    [qq{```\n<|function=stay_silent|>{"reason": "x"}|>\n```} => qq{```\n<|function=stay_silent|>{"reason": "x"}|>\n```}],
+    ['mateu: the template uses <|im_end|> and <|pad|> tokens.' => 'mateu: the template uses <|im_end|> and <|pad|> tokens.'],
+    ['mateu: all good down here.' => 'mateu: all good down here.'],
+    ['x = function(y) { return y }' => 'x = function(y) { return y }'],
+    ["mateu: stay_silent\n$reason\n$answer" => "mateu: stay_silent\n$reason\n$answer"],
+    ["status: stay_silent\n$reason\n$answer" => "status: stay_silent\n$reason\n$answer"],
+  );
+  for my $case (@pinned) {
+    my ($input, $expected) = @{$case};
+    is($nicked->($input), $expected, 'unchanged: ' . $show->($input));
+  }
+};
+
 done_testing;

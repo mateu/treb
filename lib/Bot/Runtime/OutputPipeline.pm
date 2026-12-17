@@ -191,6 +191,16 @@ sub _rewrite_tags_outside_code {
     $text = $out;
     $text =~ s{(?<![`\\])(`+)(?!`)(.+?)(?<!`)\1(?!`)}{push @code, "$1$2$1"; "\x{E000}" . $#code . "\x{E001}"}gse;
   }
+  # A tool call printed as text instead of made (<|function=stay_silent|>{...}|>,
+  # <function=save_note>{...}</function>). Its arguments, a JSON object or with
+  # none the rest of the line, never go out; the closer may be missing. Only
+  # addresses or a label ("mateu: ", "burt_bot: ", "status: ") before it on its
+  # line go with it, as they do with a silence marker. A printed stay_silent
+  # call becomes a stay_silent line of its own, which the tool-name line
+  # removal below reads as a silence marker; any other printed call goes.
+  my $json = qr/(?<obj>\{(?:[^{}"]++|"(?:[^"\\]++|\\.)*+"|(?&obj))*+\})/s;
+  $text =~ s{(^[ \t]*(?:[^\s:,<]+[ \t]*[:,][ \t]*)*)?<\|?\s*(?i:function)\s*=\s*(\w+)\s*\|?>(?:\s*$json\s*(?:<\|?\s*/\s*(?i:function)\s*\|?>|\|>)?|[^\n]*)\h*}
+            {lc($2) eq 'stay_silent' ? (defined $1 ? '' : "\n") . "stay_silent\n" : ''}gme;
   $text =~ s/^\h*<\s*\@?\s*(\w+)\s*>:?\s*/$1: /mg;
   my $own = length $nick_re ? qr/(?i:$nick_re)/ : qr/(?!)/;
   my $echo = qr/(?i:success|status|result|output|error|response|save_note|recall_notes|update_note|delete_note|recall_history|stay_silent|set_alarm|list_alarms|cancel_alarm|whois|send_private_message)/;
