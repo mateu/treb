@@ -13,6 +13,28 @@ sub jline {
         $t[5] + 1900, $t[4] + 1, $t[3], $t[2], $t[1], $nick, $text;
 }
 
+{
+    my $ask = 'burt_bot: Which route should I pick?';
+    my $request = "Alice: you never provided the options. Drop them and I'll compare.";
+    for my $case (
+        [$request, 'awaiting_clarification'],
+        ['Alice: What are the options?', 'awaiting_clarification'],
+        ['Alice: Please paste the details.', 'awaiting_clarification'],
+        ['Bob: Please paste the details.', 'unanswered'],
+        ['Alice: Take the train. Send me a postcard.', 'closed'],
+        [$request, 'closed', 'burt_bot', 'Alice: Take the train.'],
+        [$request, 'closed', 'Alice', 'never mind'],
+        [$request, 'unanswered', 'Alice', $ask],
+    ) {
+        my ($reply, $expected, $nick, $text) = @$case;
+        my @rows = (jline(0,'Alice',$ask), jline(1,'burt_bot',$reply));
+        push @rows, jline(2,$nick,$text) if defined $nick;
+        my (undef, $r) = sweep_of(now=>$T0+6*3600, journal=>\@rows);
+        is $r->{open} ? $r->{nudges}[0]{state} : 'closed', $expected,
+            "$reply -> $expected";
+    }
+}
+
 sub sweep_of {
     my (%args) = @_;
     my $journal = delete $args{journal} || [];

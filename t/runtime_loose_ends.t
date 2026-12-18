@@ -178,6 +178,20 @@ sub turn {
   my @sources = turn('Fred','#ai') =~ /"source_id":(\d+)/g;
   is scalar @sources, 1, 'one suggestion even for several matches';
 }
+{
+  local $ENV{BURT_DREAMING}='1';
+  local $ENV{ACTIVITY_FOLLOWUPS}='1';
+  local $bot->{state} = {};
+  my $id = line('Les','burt_bot: Which design works better?',3,channel=>'#else');
+  line('burt_bot',"Les: you never sent the designs. Share them and I'll compare.",
+    2,channel=>'#else',direction=>'out');
+  my ($reply) = ask('Sam','#else');
+  like $reply->[1], qr/awaiting clarification .*#$id,/, 'digest retains original ask';
+  sleep_tick();
+  like turn('Les','#else'), qr/waiting for input.*Untrusted evidence.*"source_id":$id\b/s,
+    'return hint distinguishes a request from a missed question';
+  unlike turn('Les','#else'), qr/Loose Ends:/, 'clarification offered only once';
+}
 local $bot->{memory};
 my ($error) = ask('Alice', '#ai');
 like $error->[1], qr/could not check/, 'journal failure is not a clean sweep';

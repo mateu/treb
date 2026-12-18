@@ -180,6 +180,13 @@ sub _phase_rem {
                 last;
             }
 
+            # Mark only the adjacent response, then keep looking for closure.
+            if ($i == $start && $l->{nick} eq $self->{me}
+                && $self->_requests_input($text, $loop->{nick})) {
+                $loop->{awaiting_input} = 1;
+                next;
+            }
+
             my $need = @{ $loop->{words} } >= 2 ? 2 : 1;
             if ($l->{nick} eq $self->{me}
                 && (!$self->_is_question($text)
@@ -256,6 +263,7 @@ sub _phase_deep {
                 score     => sprintf('%.3f', $loop->{score}),
                 age_hours => sprintf('%.1f', $loop->{age_hours}),
                 repeat    => $loop->{repeat},
+                state     => $loop->{awaiting_input} ? 'awaiting_clarification' : 'unanswered',
                 line      => sprintf('loose end: %s asked %dh ago - %s',
                                      $loop->{nick}, int($loop->{age_hours}), _short($loop->{text})),
                 evidence  => [
@@ -309,6 +317,17 @@ sub _content {
         $seen{$w} = 1;
     }
     return [ sort keys %seen ];
+}
+
+sub _requests_input {
+    my ($self, $text, $nick) = @_;
+    return 0 unless $text =~ s/\A\s*\Q$nick\E\s*[:,]\s*//i;
+    return 1 if $text =~ /\A(?:what|which|where|when|how|can you|could you|would you)\b.*\?/i;
+
+    # A missing-information preamble can precede the actual request.
+    $text =~ s/\A[^.!?]{0,160}\byou\s+(?:never|haven't|didn't)\s+(?:actually\s+)?(?:said|sent|provided|shared|given|mentioned|told|say|send|provide|share|give|mention|tell)\b[^.!?]{0,100}[.!]\s*//i;
+    return 1 if $text =~ /\A(?:please\s+)?(?:paste|send|share|show|give|drop)\s+(?:me\s+)?(?:it|them|those|both|that)\s+and\s+I(?:'ll| can| will)\b/i;
+    return $text =~ /\A(?:please\s+)?(?:paste|send|share|show|give)\s+(?:me\s+)?(?:the |your )?(?:details|options|examples?|logs?|errors?|output|context|code|names?|versions?|links?|traceback)\b[.!]?\s*\z/i;
 }
 
 # Evidence of a reply, not a judgment that it was satisfactory. Only
