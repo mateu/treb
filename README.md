@@ -267,7 +267,12 @@ and [OpenClaw Dreaming](https://docs.openclaw.ai/concepts/dreaming/):
   the asker withdrew it or moved on. An immediate reply addressed to the
   asker with “honestly?” or “frankly?” followed by a statement counts as a
   reply, not proof the asker was satisfied. A bare opener or follow-up
-  question doesn't count. Nick and word matching are heuristics:
+  question doesn't count. An immediate addressed request for missing input
+  (such as “Please paste the log” or “Share them and I'll compare”) can
+  appear as **possibly awaiting clarification** in the digest. Recall then
+  suggests checking for supplied input rather than assuming a missed reply.
+  These English patterns can miss paraphrases or mistake advice for a request.
+  Nick and word matching are heuristics:
   an unrelated reply can hide a question; another human may have answered it.
 - **Deep:** rank by recency and topic activity. Skip questions younger than
   an hour, older than 21 days or below the score threshold. Return evidence
